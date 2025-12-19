@@ -1,0 +1,43 @@
+{
+  "expo": {
+    "name": "BinGo!",
+    "slug": "bingo-app",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "resizeMode": "contain",
+      "backgroundColor": "#10B981"
+    },
+    "assetBundlePatterns": [
+      "**/*"
+    ],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.bingo.app"
+    },
+    "android": {
+      "package": "com.bingo.app",
+      "config": {
+        "googleMaps": {
+          "apiKey": "YOUR_GOOGLE_MAPS_API_KEY"
+        }
+      }
+    },
+    "web": {
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-location",
+        {
+          "locationAlwaysAndWhenInUsePermission": "Allow BinGo! to use your location to find nearby smart bins and optimize waste collection routes."
+        }
+      ]
+    ],
+    "scheme": "bingo",
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}
