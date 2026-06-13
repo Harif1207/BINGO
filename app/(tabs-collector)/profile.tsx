@@ -2,15 +2,17 @@ import React from 'react';
 import { View, Text, ScrollView, TouchableOpacity, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { Card, Button } from '@/components';
+import { Card, Button, UserSwitcher } from '@/components';
 import { useAuthStore } from '@/stores/authStore';
 import { useTaskStore } from '@/stores/taskStore';
-import { User, Mail, LogOut, Settings, TrendingUp, Package } from 'lucide-react-native';
+import { useMultiUser } from '@/utils/useMultiUser';
+import { User, Mail, LogOut, Settings, TrendingUp, Package, Users } from 'lucide-react-native';
 
 export default function CollectorProfileScreen() {
   const router = useRouter();
   const { user, logout } = useAuthStore();
   const tasks = useTaskStore((state) => state.tasks);
+  const { showUserSwitcher, activeUserCount, hasMultipleUsers, openUserSwitcher, closeUserSwitcher } = useMultiUser();
 
   const completedTasks = tasks.filter((task) => task.status === 'completed');
   const totalWeight = completedTasks.reduce((sum, task) => {
@@ -81,6 +83,27 @@ export default function CollectorProfileScreen() {
             Account Settings
           </Text>
 
+          {/* User Switcher - Only show if multiple users are active */}
+          {hasMultipleUsers && (
+            <Card variant="elevated" className="mb-3">
+              <TouchableOpacity 
+                className="flex-row items-center py-3"
+                onPress={openUserSwitcher}
+              >
+                <Users size={20} color="#10B981" />
+                <View className="flex-1 ml-3">
+                  <Text className="text-secondary-900 font-semibold">
+                    Ganti User
+                  </Text>
+                  <Text className="text-secondary-500 text-xs mt-0.5">
+                    {activeUserCount} user aktif saat ini
+                  </Text>
+                </View>
+                <Text className="text-secondary-400">&rsaquo;</Text>
+              </TouchableOpacity>
+            </Card>
+          )}
+
           <Card variant="elevated" className="mb-3">
             <TouchableOpacity className="flex-row items-center py-3">
               <User size={20} color="#6B7280" />
@@ -111,6 +134,12 @@ export default function CollectorProfileScreen() {
           />
         </View>
       </ScrollView>
+
+      {/* User Switcher Modal */}
+      <UserSwitcher
+        visible={showUserSwitcher}
+        onClose={closeUserSwitcher}
+      />
     </SafeAreaView>
   );
 }

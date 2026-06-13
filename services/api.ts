@@ -61,30 +61,24 @@ const createResponse = <T>(
 
 export const authApi = {
   /**
-   * Login pengguna
+   * Forgot Password
    */
-  async login(email: string, password: string, role: 'user' | 'collector'): Promise<ApiResponse<{ user: User; token: string }>> {
-    await delay(800); // Simulasi network delay
-
-    // Validasi input
-    if (!email || !password) {
-      throw new ApiError(400, 'Email dan password harus diisi');
+  async forgotPassword(email: string): Promise<ApiResponse<{ resetToken: string; expiresIn: number; resetUrl: string }>> {
+    await delay(600);
+    // Simulasi: daftar email terdaftar
+    const registeredEmails = ['demo@bingo.com', 'admin@bingo.com', 'user@bingo.com'];
+    if (!email || !/\S+@\S+\.\S+/.test(email)) {
+      return createResponse(false, undefined, undefined, { code: 'INVALID_EMAIL', message: 'Format email tidak valid' });
     }
-
-    // Simulasi autentikasi
-    const user: User = {
-      id: `user-${Date.now()}`,
-      email,
-      name: email.split('@')[0],
-      role,
-      phoneNumber: '+62 812-3456-7890',
-      address: 'Palembang, Sumatera Selatan',
-      createdAt: new Date().toISOString(),
-    };
-
-    const token = `token_${btoa(email)}_${Date.now()}`;
-
-    return createResponse(true, { user, token }, 'Login berhasil');
+    if (!registeredEmails.includes(email)) {
+      return createResponse(false, undefined, undefined, { code: 'EMAIL_NOT_FOUND', message: 'Email tidak terdaftar' });
+    }
+    // Simulasi token dan URL
+    const resetToken = `reset_${btoa(email)}_${Date.now()}`;
+    const expiresIn = 3600; // 1 jam
+    const resetUrl = `https://bingo-palembang.id/reset-password?token=${resetToken}`;
+    // Simulasi pengiriman email sukses
+    return createResponse(true, { resetToken, expiresIn, resetUrl }, 'Link reset password telah dikirim ke email Anda');
   },
 
   /**
@@ -192,6 +186,7 @@ export const binApi = {
           longitude: loc.longitude,
           address: loc.address,
         },
+        address: loc.address, // backward compatibility
         fillLevel,
         status,
         lastUpdated: new Date().toISOString(),
@@ -199,6 +194,8 @@ export const binApi = {
         capacity: 120, // Liter
         batteryLevel: 75 + Math.floor(Math.random() * 25),
         temperature: 28 + Math.floor(Math.random() * 7), // 28-35°C (suhu Palembang)
+        wasteTypes: ['organic', 'recyclable', 'general'] as any,
+        lastEmptied: new Date(Date.now() - Math.random() * 7 * 24 * 60 * 60 * 1000), // Random dalam 7 hari terakhir
       };
     });
 
@@ -531,7 +528,7 @@ export const notificationApi = {
       {
         id: 'notif-1',
         title: 'Tempat Sampah Penuh',
-        message: 'Tempat sampah di Jembatan Ampera sudah 95% penuh',
+        message: 'Tempat sampah di MDP sudah 95% penuh',
         type: 'warning' as const,
         read: false,
         createdAt: new Date(Date.now() - 300000).toISOString(),
@@ -539,10 +536,10 @@ export const notificationApi = {
       {
         id: 'notif-2',
         title: 'Tugas Selesai',
-        message: 'Pengambilan sampah di PTC telah selesai',
+        message: 'Pengambilan sampah di MDP telah selesai',
         type: 'success' as const,
         read: true,
-        createdAt: new Date(Date.now() - 3600000).toISOString(),
+        createdAt: new Date(Date.now() - 600000).toISOString(),
       },
     ];
 

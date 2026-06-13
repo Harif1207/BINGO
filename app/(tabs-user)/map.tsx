@@ -6,6 +6,7 @@ import { MapViewWrapper, Marker, BinMarkerCard } from '@/components';
 import { useBinStore } from '@/stores/binStore';
 import { SmartBin } from '@/types';
 import { PALEMBANG_CENTER } from '@/constants/palembangLocations';
+import { getBinMarkerColor } from '@/utils/binHelpers';
 
 export default function UserMapScreen() {
   const bins = useBinStore((state) => state.bins);
@@ -27,14 +28,8 @@ export default function UserMapScreen() {
       const location = await Location.getCurrentPositionAsync({});
       setLocation(location);
     } catch (error) {
-      console.error('Error getting location:', error);
+      console.log('Error getting location');
     }
-  };
-
-  const getMarkerColor = (fillLevel: number) => {
-    if (fillLevel >= 90) return '#EF4444'; // Red
-    if (fillLevel >= 50) return '#F59E0B'; // Yellow
-    return '#10B981'; // Green
   };
 
   return (
@@ -63,8 +58,10 @@ export default function UserMapScreen() {
             <Marker
               key={bin.id}
               coordinate={bin.location}
-              pinColor={getMarkerColor(bin.fillLevel)}
+              pinColor={getBinMarkerColor(bin.fillLevel)}
               onPress={() => setSelectedBin(bin)}
+              title={`${bin.location.address}`}
+              description={`Isi: ${Math.round(bin.fillLevel)}% - ${bin.status === 'critical' ? 'CRITICAL' : bin.status === 'high' ? 'TINGGI' : bin.status === 'medium' ? 'SEDANG' : bin.status === 'low' ? 'RENDAH' : 'KOSONG'}`}
             />
           ))}
         </MapViewWrapper>

@@ -8,11 +8,12 @@ import {
 } from 'react-native';
 
 interface ButtonProps extends TouchableOpacityProps {
-  title: string;
+  title?: string;
   variant?: 'primary' | 'secondary' | 'danger' | 'outline';
   size?: 'sm' | 'md' | 'lg';
   isLoading?: boolean;
   icon?: React.ReactNode;
+  children?: React.ReactNode;
 }
 
 export const Button: React.FC<ButtonProps> = ({
@@ -22,6 +23,7 @@ export const Button: React.FC<ButtonProps> = ({
   isLoading = false,
   disabled,
   icon,
+  children,
   className = '',
   ...props
 }) => {
@@ -71,11 +73,15 @@ export const Button: React.FC<ButtonProps> = ({
       ) : (
         <>
           {icon && <View className="mr-2">{icon}</View>}
-          <Text
-            className={`${textVariantStyles[variant]} ${textSizeStyles[size]}`}
-          >
-            {title}
-          </Text>
+          {children ? (
+            children
+          ) : (
+            <Text
+              className={`${textVariantStyles[variant]} ${textSizeStyles[size]}`}
+            >
+              {title}
+            </Text>
+          )}
         </>
       )}
     </TouchableOpacity>

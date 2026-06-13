@@ -6,38 +6,14 @@
 
 **Created by Haikal Syarif**
 
-Aplikasi mobile untuk sistem manajemen sampah pintar berbasis IoT di Kota Palembang. Menghubungkan warga dengan petugas pengambilan sampah melalui 30 tempat sampah pintar yang dilengkapi sensor real-time di lokasi strategis.
+Aplikasi mobile untuk sistem manajemen sampah pintar berbasis IoT di Kota Palembang. Menghubungkan warga dengan petugas pengambilan sampah melalui 3 tempat sampah pintar yang dilengkapi sensor real-time di lokasi strategis.
 
-## 📍 Lokasi Real di Palembang (30 Titik)
+## 📍 Lokasi Real di Palembang (3 Titik)
 
-### Pusat Kota & Landmark
-- Jembatan Ampera
-- Benteng Kuto Besak
-- Museum Sultan Mahmud Badaruddin II
-- Masjid Agung Palembang
-
-### Mall & Shopping
-- Palembang Trade Center (PTC)
-- Palembang Icon
-- Palembang Indah Mall
-- Palembang Square
-
-### Jakabaring Sport City
-- Stadion Gelora Sriwijaya
-- Jakabaring Aquatic Center
-- Jakabaring Tennis Complex
-
-### Pendidikan
-- Universitas Sriwijaya
-- Politeknik Negeri Sriwijaya
-- UIN Raden Fatah
-
-### Pasar, Perumahan, Wisata & Lainnya
-- Pasar 16 Ilir, Cinde, Kuto
-- Komplek Perumahan
-- Pulau Kemaro, Kampung Kapitan
-- Bandara SMB II, Terminal
-- Kantor Pemerintahan
+### Titik Tempat Sampah
+- MDP
+- UIGM
+- MTS
 
 **Koordinat Pusat:** -2.9761, 104.7754
 
@@ -118,7 +94,7 @@ c:\BinGo!\
 ├── stores/                       # Zustand
 │   ├── authStore, binStore, taskStore
 ├── constants/
-│   └── palembangLocations.ts     # 30 lokasi
+│   └── palembangLocations.ts     # 3 lokasi
 ├── docs/
 │   └── BAHASA_INDONESIA.md       # Glossary
 └── package.json
@@ -197,7 +173,7 @@ npx react-native start --reset-cache
 ## 🎯 Roadmap
 
 ### ✅ Phase 1 (Current - v2.0.0)
-- [x] 30 lokasi real Palembang
+- [x] 3 lokasi real Palembang
 - [x] Bahasa Indonesia UI
 - [x] API Service proper
 - [x] IoT Simulation

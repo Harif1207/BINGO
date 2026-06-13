@@ -1,6 +1,6 @@
 import React from 'react';
-import MapView, { MapViewProps, Marker, PROVIDER_GOOGLE } from 'react-native-maps';
-import { StyleSheet } from 'react-native';
+import MapView, { MapViewProps, Marker, PROVIDER_GOOGLE, Callout } from 'react-native-maps';
+import { StyleSheet, View, Text } from 'react-native';
 import { PALEMBANG_CENTER } from '@/constants/palembangLocations';
 
 interface MapViewWrapperProps extends MapViewProps {
@@ -53,6 +53,19 @@ export const MapViewWrapper: React.FC<MapViewWrapperProps> = ({
 const styles = StyleSheet.create({
   map: {
     flex: 1,
+  },
+  calloutContainer: {
+    padding: 10,
+    minWidth: 150,
+  },
+  calloutTitle: {
+    fontWeight: 'bold',
+    fontSize: 14,
+    marginBottom: 4,
+  },
+  calloutDescription: {
+    fontSize: 12,
+    color: '#666',
   },
 });
 

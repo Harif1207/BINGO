@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { useLanguageStore } from '@/stores/languageStore';
+import { LANGUAGE_STRINGS } from '@/constants/languageStrings';
 import {
   View,
   Text,
@@ -15,6 +17,8 @@ import { useAuthStore } from '@/stores/authStore';
 import { UserRole } from '@/types';
 
 export default function RegisterScreen() {
+  const lang = useLanguageStore((s) => s.language) || 'en';
+  const STR = LANGUAGE_STRINGS[lang] || LANGUAGE_STRINGS['en'];
   const router = useRouter();
   const register = useAuthStore((state) => state.register);
 
@@ -102,7 +106,7 @@ export default function RegisterScreen() {
             </View>
             <Text className="text-white text-4xl font-bold mb-2">BinGo!</Text>
             <Text className="text-white/80 text-base">
-              Manajemen Sampah Pintar Palembang
+              Smart Waste Management
             </Text>
             <Text className="text-white/60 text-xs mt-2">
               Created by Haikal Syarif
@@ -112,16 +116,41 @@ export default function RegisterScreen() {
           {/* Form Section */}
           <View className="flex-1 bg-white rounded-t-3xl px-6 pt-8">
             <Text className="text-secondary-900 text-2xl font-bold mb-2">
-              Buat Akun Baru
+              {STR.register}
             </Text>
             <Text className="text-secondary-600 text-base mb-6">
-              Daftar untuk memulai
+              {lang === 'id' ? 'Daftar untuk memulai' : lang === 'ja' ? '始めるには登録してください' : 'Register to get started'}
             </Text>
 
             {/* Role Selection */}
+
+                    <TouchableOpacity
+                      className={`flex-1 py-4 px-4 rounded-xl border-2 ${
+                        selectedRole === 'admin'
+                          ? 'bg-primary-50 border-primary'
+                          : 'bg-white border-secondary-200'
+                      }`}
+                      onPress={() => setSelectedRole('admin')}
+                    >
+                      <View className="items-center">
+                        <UserIcon
+                          size={24}
+                          color={selectedRole === 'admin' ? '#10B981' : '#6B7280'}
+                        />
+                        <Text
+                          className={`mt-2 font-semibold ${
+                            selectedRole === 'admin'
+                              ? 'text-primary'
+                              : 'text-secondary-600'
+                          }`}
+                        >
+                          {lang === 'id' ? 'Admin' : lang === 'ja' ? '管理者' : 'Admin'}
+                        </Text>
+                      </View>
+                    </TouchableOpacity>
             <View className="mb-6">
               <Text className="text-secondary-700 font-medium mb-3 text-sm">
-                Saya adalah
+                {lang === 'id' ? 'Saya adalah' : lang === 'ja' ? '私は' : 'I am'}
               </Text>
               <View className="flex-row gap-3">
                 <TouchableOpacity
@@ -144,7 +173,7 @@ export default function RegisterScreen() {
                           : 'text-secondary-600'
                       }`}
                     >
-                      Warga
+                      {lang === 'id' ? 'Warga' : lang === 'ja' ? '市民' : 'User'}
                     </Text>
                   </View>
                 </TouchableOpacity>
@@ -169,7 +198,7 @@ export default function RegisterScreen() {
                           : 'text-secondary-600'
                       }`}
                     >
-                      Petugas
+                      {lang === 'id' ? 'Petugas' : lang === 'ja' ? '収集員' : 'Collector'}
                     </Text>
                   </View>
                 </TouchableOpacity>
@@ -178,8 +207,8 @@ export default function RegisterScreen() {
 
             {/* Name Input */}
             <Input
-              label="Nama Lengkap"
-              placeholder="Masukkan nama Anda"
+              label={lang === 'id' ? 'Nama Lengkap' : lang === 'ja' ? '氏名' : 'Full Name'}
+              placeholder={lang === 'id' ? 'Masukkan nama Anda' : lang === 'ja' ? '氏名を入力' : 'Enter your name'}
               value={name}
               onChangeText={(text) => {
                 setName(text);
@@ -191,8 +220,8 @@ export default function RegisterScreen() {
 
             {/* Email Input */}
             <Input
-              label="Email"
-              placeholder="Masukkan email Anda"
+              label={STR.email}
+              placeholder={lang === 'id' ? 'Masukkan email Anda' : lang === 'ja' ? 'メールアドレスを入力' : 'Enter your email'}
               value={email}
               onChangeText={(text) => {
                 setEmail(text);
@@ -206,8 +235,8 @@ export default function RegisterScreen() {
 
             {/* Password Input */}
             <Input
-              label="Password"
-              placeholder="Masukkan password Anda"
+              label={STR.password}
+              placeholder={lang === 'id' ? 'Masukkan password Anda' : lang === 'ja' ? 'パスワードを入力' : 'Enter your password'}
               value={password}
               onChangeText={(text) => {
                 setPassword(text);
@@ -220,8 +249,8 @@ export default function RegisterScreen() {
 
             {/* Confirm Password Input */}
             <Input
-              label="Konfirmasi Password"
-              placeholder="Masukkan ulang password Anda"
+              label={lang === 'id' ? 'Konfirmasi Password' : lang === 'ja' ? 'パスワード確認' : 'Confirm Password'}
+              placeholder={lang === 'id' ? 'Masukkan ulang password Anda' : lang === 'ja' ? 'もう一度パスワードを入力' : 'Re-enter your password'}
               value={confirmPassword}
               onChangeText={(text) => {
                 setConfirmPassword(text);
@@ -234,7 +263,7 @@ export default function RegisterScreen() {
 
             {/* Register Button */}
             <Button
-              title="Daftar Sekarang"
+              title={lang === 'id' ? 'Daftar Sekarang' : lang === 'ja' ? '今すぐ登録' : 'Register Now'}
               onPress={handleRegister}
               isLoading={isLoading}
               className="mb-4"
@@ -243,11 +272,11 @@ export default function RegisterScreen() {
             {/* Login Link */}
             <View className="flex-row justify-center items-center mb-8">
               <Text className="text-secondary-600 text-sm">
-                Sudah punya akun?{' '}
+                {lang === 'id' ? 'Sudah punya akun?' : lang === 'ja' ? 'すでにアカウントをお持ちですか？' : 'Already have an account?'}{' '}
               </Text>
               <TouchableOpacity onPress={() => router.push('/(auth)/login')}>
                 <Text className="text-primary font-semibold text-sm">
-                  Masuk
+                  {STR.login}
                 </Text>
               </TouchableOpacity>
             </View>

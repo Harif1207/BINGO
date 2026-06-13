@@ -1,0 +1,150 @@
+digraph BingoApp {
+    // Graph Configuration
+    rankdir=TB; // Top to Bottom
+    fontname="Segoe UI";
+    splines=ortho;
+    nodesep=0.6;
+    ranksep=0.8;
+    
+    // Default Node Style
+    node [
+        fontname="Segoe UI",
+        shape=box, 
+        style="rounded,filled", 
+        fillcolor="#ffffff", 
+        color="#333333",
+        penwidth=1.5,
+        margin=0.2
+    ];
+    
+    // Default Edge Style
+    edge [
+        fontname="Segoe UI", 
+        fontsize=10,
+        color="#555555"
+    ];
+    
+    // Clusters/Subgraphs
+    
+    subgraph cluster_init {
+        label = "Initialization Phase";
+        style=dashed;
+        color="#888888";
+        bgcolor="#f9f9f9";
+        
+        Start [label="App Launch", shape=ellipse, fillcolor="#333333", fontcolor="white"];
+        RootLayout [label="Root Layout\n(app/_layout.tsx)", fillcolor="#e1f5fe"];
+        InitServices [label="Initialize Services:\n- AuthStore\n- IotSimulation\n- NetworkStore\n- NotificationService", fontsize=9, shape=note, style=filled, fillcolor="#fff9c4"];
+    }
+    
+    subgraph cluster_auth {
+        label = "Authentication Module";
+        style=filled;
+        color="#fff3e0";
+        bgcolor="#fff3e0";
+        
+        AuthCheck [label="Is Authenticated?", shape=diamond, fillcolor="#ffe0b2"];
+        Landing [label="Landing / Role Select\n(app/index.tsx)", fillcolor="#ffcc80"];
+        LoginScreen [label="Login Form\n(app/(auth)/login.tsx)", fillcolor="#ffcc80"];
+        RegisterScreen [label="Register Form\n(app/(auth)/register.tsx)", fillcolor="#ffcc80"];
+        ForgotPwScreen [label="Forgot Password\n(app/auth/forgot-password.tsx)", fillcolor="#ffcc80"];
+    }
+
+    subgraph cluster_user {
+        label = "User Role (Masyarakat)";
+        style=filled;
+        color="#e8f5e9";
+        bgcolor="#e8f5e9";
+        
+        UserLayout [label="User Tabs Layout\n(app/(tabs-user)/_layout.tsx)", fillcolor="#c8e6c9"];
+        
+        // User Screens
+        {rank=same; UserHome; UserMap; UserHistory; UserProfile}
+        UserHome [label="Home\n(home.tsx)"];
+        UserMap [label="Map\n(map.tsx)"];
+        UserHistory [label="History\n(history.tsx)"];
+        UserProfile [label="Profile\n(profile.tsx)"];
+        
+        ReqPickup [label="Request Pickup Modal", shape=component, fillcolor="#a5d6a7"];
+        AIChat [label="AI Chat Assistant", shape=component, fillcolor="#a5d6a7"];
+    }
+
+    subgraph cluster_collector {
+        label = "Collector Role (Petugas)";
+        style=filled;
+        color="#e3f2fd";
+        bgcolor="#e3f2fd";
+        
+        CollLayout [label="Collector Tabs Layout\n(app/(tabs-collector)/_layout.tsx)", fillcolor="#bbdefb"];
+        
+        // Collector Screens
+        {rank=same; CollDash; CollRoute; CollCompleted; CollProfile}
+        CollDash [label="Dashboard\n(dashboard.tsx)"];
+        CollRoute [label="Route\n(route.tsx)"];
+        CollCompleted [label="Completed\n(completed.tsx)"];
+        CollProfile [label="Profile\n(profile.tsx)"];
+        
+        PickupAction [label="Pickup Bin Action\n(pickup.tsx)", shape=component, fillcolor="#90caf9"];
+    }
+    
+    subgraph cluster_admin {
+        label = "Admin Role";
+        style=filled;
+        color="#f3e5f5";
+        bgcolor="#f3e5f5";
+        
+        AdminLayout [label="Admin Layout\n(app/admin/_layout.tsx)", fillcolor="#e1bee7"];
+        AdminDash [label="Admin Dashboard\n(dashboard.tsx)"];
+    }
+    
+    subgraph cluster_fallback {
+        label = "Fallback";
+        style=dotted;
+        
+        AccessDenied [label="Invalid Role / Fallback\n(app/fallback/invalid-role.tsx)", color="#ef5350", fontcolor="#c62828"];
+    }
+
+    // --- Main Flow Edges ---
+
+    Start -> RootLayout;
+    RootLayout -> InitServices [style=dotted, label="Side Effect"];
+    RootLayout -> AuthCheck;
+
+    // Routing Logic from RootLayout
+    AuthCheck -> Landing [label="No Session"];
+    AuthCheck -> UserLayout [label="Role: User"];
+    AuthCheck -> CollLayout [label="Role: Collector"];
+    AuthCheck -> AdminLayout [label="Role: Admin"];
+    AuthCheck -> AccessDenied [label="Role: Unknown"];
+
+    // Interactions in Auth Module
+    Landing -> LoginScreen [label="Select Login"];
+    Landing -> RegisterScreen [label="Select Register"];
+    LoginScreen -> AuthCheck [label="Login Success"];
+    LoginScreen -> ForgotPwScreen [label="Forgot Password?"];
+    ForgotPwScreen -> LoginScreen [label="Reset Success"];
+    RegisterScreen -> Landing [label="Register Success"];
+
+    // User Workflow
+    UserLayout -> UserHome;
+    UserLayout -> UserMap;
+    UserLayout -> UserHistory;
+    UserLayout -> UserLayout [label="Tab Switch", style=dashed, constraint=false];
+    
+    UserHome -> ReqPickup [label="Press 'Request'"];
+    UserHome -> AIChat [label="Open Chat"];
+    UserMap -> ReqPickup [label="Select Bin"];
+    ReqPickup -> UserHistory [label="Request Created"];
+
+    // Collector Workflow
+    CollLayout -> CollDash;
+    CollLayout -> CollRoute;
+    CollLayout -> CollCompleted;
+    
+    CollDash -> PickupAction [label="Select Active Task"];
+    CollRoute -> PickupAction [label="Near Bin"];
+    PickupAction -> CollCompleted [label="Task Done"];
+    
+    // Admin Workflow
+    AdminLayout -> AdminDash;
+}

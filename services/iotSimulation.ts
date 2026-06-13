@@ -133,6 +133,7 @@ class IoTSimulationService {
         longitude,
         address,
       },
+      address, // backward compatibility
       fillLevel,
       status,
       lastUpdated: new Date().toISOString(),
@@ -140,6 +141,8 @@ class IoTSimulationService {
       capacity: 120, // Kapasitas standar 120 liter
       batteryLevel: 70 + Math.floor(Math.random() * 30), // 70-100%
       temperature: 28 + Math.floor(Math.random() * 8), // 28-36°C (iklim Palembang)
+      wasteTypes: ['organic', 'recyclable', 'general'] as any,
+      lastEmptied: new Date(Date.now() - Math.random() * 7 * 24 * 60 * 60 * 1000), // Random dalam 7 hari terakhir
     };
   }
 

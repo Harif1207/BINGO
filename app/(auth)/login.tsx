@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { useLanguageStore } from '@/stores/languageStore';
+import { LANGUAGE_STRINGS } from '@/constants/languageStrings';
 import {
   View,
   Text,
@@ -6,6 +8,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   TouchableOpacity,
+  Alert,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -15,6 +18,8 @@ import { useAuthStore } from '@/stores/authStore';
 import { UserRole } from '@/types';
 
 export default function LoginScreen() {
+  const lang = useLanguageStore((s) => s.language) || 'en';
+  const STR = LANGUAGE_STRINGS[lang] || LANGUAGE_STRINGS['en'];
   const router = useRouter();
   const login = useAuthStore((state) => state.login);
 
@@ -29,18 +34,18 @@ export default function LoginScreen() {
     const newErrors = { email: '', password: '' };
 
     if (!email.trim()) {
-      newErrors.email = 'Email harus diisi';
+      newErrors.email = STR.email + ' ' + (lang === 'id' ? 'harus diisi' : lang === 'ja' ? 'は必須です' : 'is required');
       valid = false;
     } else if (!/\S+@\S+\.\S+/.test(email)) {
-      newErrors.email = 'Format email tidak valid';
+      newErrors.email = lang === 'id' ? 'Format email tidak valid' : lang === 'ja' ? 'メール形式が正しくありません' : 'Invalid email format';
       valid = false;
     }
 
     if (!password.trim()) {
-      newErrors.password = 'Password harus diisi';
+      newErrors.password = STR.password + ' ' + (lang === 'id' ? 'harus diisi' : lang === 'ja' ? 'は必須です' : 'is required');
       valid = false;
     } else if (password.length < 6) {
-      newErrors.password = 'Password minimal 6 karakter';
+      newErrors.password = lang === 'id' ? 'Password minimal 6 karakter' : lang === 'ja' ? 'パスワードは6文字以上です' : 'Password must be at least 6 characters';
       valid = false;
     }
 
@@ -54,15 +59,18 @@ export default function LoginScreen() {
     setIsLoading(true);
     try {
       await login(email, password, selectedRole);
-      
       // Navigate based on role
-      if (selectedRole === 'collector') {
+      if (selectedRole === 'admin') {
+        router.replace('/admin/dashboard');
+      } else if (selectedRole === 'collector') {
         router.replace('/(tabs-collector)/dashboard');
       } else {
         router.replace('/(tabs-user)/home');
       }
-    } catch (error) {
-      console.error('Login error:', error);
+    } catch (error: any) {
+      let message = STR.error + ': ' + (error?.message || 'Login gagal');
+      Alert.alert(STR.error, message);
+      setErrors((prev) => ({ ...prev, password: message }));
     } finally {
       setIsLoading(false);
     }
@@ -85,7 +93,7 @@ export default function LoginScreen() {
             </View>
             <Text className="text-white text-4xl font-bold mb-2">BinGo!</Text>
             <Text className="text-white/80 text-base">
-              Manajemen Sampah Pintar Palembang
+              Smart Waste Management
             </Text>
             <Text className="text-white/60 text-xs mt-2">
               Created by Haikal Syarif
@@ -95,16 +103,41 @@ export default function LoginScreen() {
           {/* Form Section */}
           <View className="flex-1 bg-white rounded-t-3xl px-6 pt-8">
             <Text className="text-secondary-900 text-2xl font-bold mb-2">
-              Selamat Datang Kembali
+              {STR.login}
             </Text>
             <Text className="text-secondary-600 text-base mb-8">
-              Masuk untuk melanjutkan
+              {lang === 'id' ? 'Masuk untuk melanjutkan' : lang === 'ja' ? '続行するにはログインしてください' : 'Login to continue'}
             </Text>
 
+
+                    <TouchableOpacity
+                      className={`flex-1 py-4 px-4 rounded-xl border-2 ${
+                        selectedRole === 'admin'
+                          ? 'bg-primary-50 border-primary'
+                          : 'bg-white border-secondary-200'
+                      }`}
+                      onPress={() => setSelectedRole('admin')}
+                    >
+                      <View className="items-center">
+                        <UserIcon
+                          size={24}
+                          color={selectedRole === 'admin' ? '#10B981' : '#6B7280'}
+                        />
+                        <Text
+                          className={`mt-2 font-semibold ${
+                            selectedRole === 'admin'
+                              ? 'text-primary'
+                              : 'text-secondary-600'
+                          }`}
+                        >
+                          {lang === 'id' ? 'Admin' : lang === 'ja' ? '管理者' : 'Admin'}
+                        </Text>
+                      </View>
+                    </TouchableOpacity>
             {/* Role Selection */}
             <View className="mb-6">
               <Text className="text-secondary-700 font-medium mb-3 text-sm">
-                Saya adalah
+                {lang === 'id' ? 'Saya adalah' : lang === 'ja' ? '私は' : 'I am'}
               </Text>
               <View className="flex-row gap-3">
                 <TouchableOpacity
@@ -127,7 +160,7 @@ export default function LoginScreen() {
                           : 'text-secondary-600'
                       }`}
                     >
-                      Warga
+                      {lang === 'id' ? 'Warga' : lang === 'ja' ? '市民' : 'User'}
                     </Text>
                   </View>
                 </TouchableOpacity>
@@ -152,7 +185,7 @@ export default function LoginScreen() {
                           : 'text-secondary-600'
                       }`}
                     >
-                      Petugas
+                      {lang === 'id' ? 'Petugas' : lang === 'ja' ? '収集員' : 'Collector'}
                     </Text>
                   </View>
                 </TouchableOpacity>
@@ -161,8 +194,8 @@ export default function LoginScreen() {
 
             {/* Email Input */}
             <Input
-              label="Email"
-              placeholder="Masukkan email Anda"
+              label={STR.email}
+              placeholder={lang === 'id' ? 'Masukkan email Anda' : lang === 'ja' ? 'メールアドレスを入力' : 'Enter your email'}
               value={email}
               onChangeText={(text) => {
                 setEmail(text);
@@ -176,8 +209,8 @@ export default function LoginScreen() {
 
             {/* Password Input */}
             <Input
-              label="Password"
-              placeholder="Masukkan password Anda"
+              label={STR.password}
+              placeholder={lang === 'id' ? 'Masukkan password Anda' : lang === 'ja' ? 'パスワードを入力' : 'Enter your password'}
               value={password}
               onChangeText={(text) => {
                 setPassword(text);
@@ -190,20 +223,28 @@ export default function LoginScreen() {
 
             {/* Login Button */}
             <Button
-              title="Masuk"
+              title={STR.login}
               onPress={handleLogin}
               isLoading={isLoading}
               className="mb-4"
             />
 
+            {/* Forgot Password Link */}
+            <View className="flex-row justify-center items-center mb-2">
+              <TouchableOpacity onPress={() => router.push('/auth/forgot-password')}>
+                <Text className="text-primary font-semibold text-sm">
+                  {lang === 'id' ? 'Lupa Password?' : lang === 'ja' ? 'パスワードを忘れましたか？' : 'Forgot Password?'}
+                </Text>
+              </TouchableOpacity>
+            </View>
             {/* Register Link */}
             <View className="flex-row justify-center items-center">
               <Text className="text-secondary-600 text-sm">
-                Belum punya akun?{' '}
+                {lang === 'id' ? 'Belum punya akun?' : lang === 'ja' ? 'アカウントをお持ちでないですか？' : "Don't have an account?"} 
               </Text>
               <TouchableOpacity onPress={() => router.push('/(auth)/register')}>
                 <Text className="text-primary font-semibold text-sm">
-                  Daftar
+                  {STR.register}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -211,13 +252,16 @@ export default function LoginScreen() {
             {/* Demo Credentials */}
             <View className="mt-8 p-4 bg-secondary-50 rounded-xl">
               <Text className="text-secondary-700 text-xs font-medium mb-2">
-                Demo Cepat:
+                Demo Accounts Default
+              </Text>
+              <Text className="text-secondary-600 text-xs mb-1">
+                🟢 warga@bingo.com / warga123 (Warga)
+              </Text>
+              <Text className="text-secondary-600 text-xs mb-1">
+                🚛 sopir@bingo.com / sopir123 (Petugas)
               </Text>
               <Text className="text-secondary-600 text-xs">
-                Email: demo@bingo.com
-              </Text>
-              <Text className="text-secondary-600 text-xs">
-                Password: demo123
+                👨‍💼 admin@bingo.com / admin123 (Admin)
               </Text>
             </View>
           </View>

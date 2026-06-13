@@ -24,31 +24,31 @@ export default function UserTabsLayout() {
     >
       <Tabs.Screen
         name="home"
-        options={{
-          title: 'Home',
-          tabBarIcon: ({ color, size }) => <Home size={size} color={color} />,
-        }}
+          options={{
+            title: 'Home',
+            tabBarIcon: ({ color, size }) => <Home size={size} color={color} />,
+          }}
       />
       <Tabs.Screen
         name="map"
-        options={{
-          title: 'Map',
-          tabBarIcon: ({ color, size }) => <Map size={size} color={color} />,
-        }}
+          options={{
+            title: 'Map',
+            tabBarIcon: ({ color, size }) => <Map size={size} color={color} />,
+          }}
       />
       <Tabs.Screen
         name="history"
-        options={{
-          title: 'History',
-          tabBarIcon: ({ color, size }) => <History size={size} color={color} />,
-        }}
+          options={{
+            title: 'History',
+            tabBarIcon: ({ color, size }) => <History size={size} color={color} />,
+          }}
       />
       <Tabs.Screen
         name="profile"
-        options={{
-          title: 'Profile',
-          tabBarIcon: ({ color, size }) => <User size={size} color={color} />,
-        }}
+          options={{
+            title: 'Profile',
+            tabBarIcon: ({ color, size }) => <User size={size} color={color} />,
+          }}
       />
     </Tabs>
   );

@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useRouter } from 'expo-router';
 import { Card, Button, TaskCard } from '@/components';
 import { useAuthStore } from '@/stores/authStore';
 import { useTaskStore } from '@/stores/taskStore';
@@ -14,7 +15,114 @@ import {
 } from 'lucide-react-native';
 import { Task } from '@/types';
 
+import { v4 as uuidv4 } from 'uuid';
+
+// Data dummy hanya untuk lokasi UIGM, MDP, dan Mts
+const dummyTasks = [
+  {
+    id: 'task-uigm',
+    type: 'pickup-request',
+    location: { latitude: -2.962500, longitude: 104.740200 },
+    address: 'UIGM, Jl. Jendral Sudirman No.1',
+    description: 'Pickup sampah organik dari UIGM',
+    priority: 'medium',
+    status: 'new',
+    createdAt: new Date(),
+    pickupRequest: undefined,
+    smartBin: undefined,
+    photoVerification: undefined,
+    binId: undefined,
+  },
+  {
+    id: 'task-mdp',
+    type: 'pickup-request',
+    location: { latitude: -2.962679, longitude: 104.740309 },
+    address: 'MDP, Jl. Lingkaran 1, Dekat UIGM',
+    description: 'Pickup sampah anorganik dari MDP',
+    priority: 'high',
+    status: 'in-progress',
+    createdAt: new Date(),
+    pickupRequest: undefined,
+    smartBin: undefined,
+    photoVerification: undefined,
+    binId: undefined,
+  },
+  {
+    id: 'task-mts',
+    type: 'pickup-request',
+    location: { latitude: -2.962800, longitude: 104.740500 },
+    address: 'MTSN Palembang, Jl. Merdeka No.5',
+    description: 'Pickup sampah B3 dari MTSN Palembang',
+    priority: 'low',
+    status: 'completed',
+    createdAt: new Date(Date.now() - 86400000),
+    pickupRequest: undefined,
+    smartBin: undefined,
+    photoVerification: {
+      beforePhoto: undefined,
+      afterPhoto: undefined,
+      timestamp: new Date(Date.now() - 86300000),
+    },
+    binId: undefined,
+  },
+];
+
+const dummyPickupRequests = [
+  {
+    id: 'pickup-uigm',
+    userId: 'user-uigm',
+    userName: 'UIGM',
+    location: { latitude: -2.962500, longitude: 104.740200 },
+    address: 'UIGM, Jl. Jendral Sudirman No.1',
+    wasteType: 'organic',
+    estimatedWeight: 2.5,
+    status: 'pending',
+    createdAt: new Date(),
+    priority: 'medium',
+  },
+  {
+    id: 'pickup-mdp',
+    userId: 'user-mdp',
+    userName: 'MDP',
+    location: { latitude: -2.962679, longitude: 104.740309 },
+    address: 'MDP, Jl. Lingkaran 1, Dekat UIGM',
+    wasteType: 'recyclable',
+    estimatedWeight: 1.2,
+    status: 'assigned',
+    createdAt: new Date(),
+    priority: 'high',
+    collectorId: 'collector-1',
+    collectorName: 'Sopir Demo',
+  },
+  {
+    id: 'pickup-mts',
+    userId: 'user-mts',
+    userName: 'MTSN Palembang',
+    location: { latitude: -2.962800, longitude: 104.740500 },
+    address: 'MTSN Palembang, Jl. Merdeka No.5',
+    wasteType: 'hazardous',
+    estimatedWeight: 0.8,
+    status: 'completed',
+    createdAt: new Date(Date.now() - 86400000),
+    priority: 'low',
+    completedAt: new Date(Date.now() - 86000000),
+    bingoPointsAwarded: 10,
+  },
+];
+
 export default function CollectorDashboardScreen() {
+    // Inject data dummy ke store jika kosong (hanya untuk demo/development)
+    const addTask = useTaskStore((state) => state.addTask);
+    const addPickupRequest = useTaskStore((state) => state.addPickupRequest);
+    useEffect(() => {
+      if (tasks.length === 0) {
+        dummyTasks.forEach((t) => addTask(t));
+      }
+      if (useTaskStore.getState().pickupRequests.length === 0) {
+        dummyPickupRequests.forEach((p) => addPickupRequest(p));
+      }
+    }, []);
+  const router = useRouter();
   const user = useAuthStore((state) => state.user);
   const tasks = useTaskStore((state) => state.tasks);
   const updateTask = useTaskStore((state) => state.updateTask);
@@ -42,7 +150,7 @@ export default function CollectorDashboardScreen() {
             updateTask(task.id, { status: 'in-progress' });
             if (task.pickupRequest) {
               updatePickupRequest(task.pickupRequest.id, {
-                status: 'assigned',
+                status: 'in-progress',
                 collectorId: user?.id,
                 collectorName: user?.name,
               });
@@ -55,26 +163,14 @@ export default function CollectorDashboardScreen() {
   };
 
   const handleCompleteTask = (task: Task) => {
-    Alert.alert(
-      'Complete Task',
-      'Mark this task as completed?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Complete',
-          onPress: () => {
-            updateTask(task.id, { status: 'completed' });
-            if (task.pickupRequest) {
-              updatePickupRequest(task.pickupRequest.id, {
-                status: 'completed',
-                completedAt: new Date(),
-              });
-            }
-            Alert.alert('Success', 'Task completed!');
-          },
-        },
-      ]
-    );
+    // Update status task dan pickupRequest ke completed
+    updateTask(task.id, { status: 'completed' });
+    if (task.pickupRequest) {
+      updatePickupRequest(task.pickupRequest.id, { status: 'completed', completedAt: new Date() });
+    }
+    Alert.alert('Success', 'Task completed!');
+    // Optionally, navigate to Done tab
+    setSelectedTab('completed');
   };
 
   const getTabTasks = () => {
@@ -216,7 +312,7 @@ export default function CollectorDashboardScreen() {
                 )}
                 {selectedTab === 'in-progress' && (
                   <Button
-                    title="Complete Task"
+                    title="Verify & Complete"
                     variant="secondary"
                     onPress={() => handleCompleteTask(task)}
                     className="mt-2"
