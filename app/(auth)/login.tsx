@@ -77,14 +77,19 @@ export default function LoginScreen() {
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-forest-bg">
+    <SafeAreaView
+      style={{ flex: 1, backgroundColor: '#001a0e' }}
+      className="flex-1 bg-forest-bg"
+    >
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={{ flex: 1, backgroundColor: '#001a0e' }}
         className="flex-1"
       >
         <ScrollView
-          contentContainerStyle={{ flexGrow: 1 }}
+          contentContainerStyle={{ flexGrow: 1, backgroundColor: '#001a0e' }}
           keyboardShouldPersistTaps="handled"
+          style={{ backgroundColor: '#001a0e' }}
           className="px-5"
         >
           <View className="items-center pt-14 pb-10">

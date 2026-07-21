@@ -13,19 +13,21 @@ import '../global.css';
 
 function AppStack() {
   return (
-    <Stack
-      screenOptions={{
-        headerShown: false,
-        contentStyle: { backgroundColor: '#001a0e' },
-        animation: 'fade',
-      }}
-    >
-      <Stack.Screen name="index" />
-      <Stack.Screen name="(auth)" />
-      <Stack.Screen name="(tabs-user)" />
-      <Stack.Screen name="(tabs-collector)" />
-      <Stack.Screen name="admin" />
-    </Stack>
+    <View style={styles.fill}>
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          contentStyle: { backgroundColor: '#001a0e', flex: 1 },
+          animation: Platform.OS === 'web' ? 'none' : 'fade',
+        }}
+      >
+        <Stack.Screen name="index" />
+        <Stack.Screen name="(auth)" />
+        <Stack.Screen name="(tabs-user)" />
+        <Stack.Screen name="(tabs-collector)" />
+        <Stack.Screen name="admin" />
+      </Stack>
+    </View>
   );
 }
 
@@ -37,12 +39,31 @@ export default function RootLayout() {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const isLoading = useAuthStore((s) => s.isLoading);
 
-  // Fast boot: session only (skip notifications/network on web)
+  // Force full-height dark page on web (prevents blank white canvas)
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    const html = document.documentElement;
+    const body = document.body;
+    html.style.height = '100%';
+    html.style.backgroundColor = '#0a0a0a';
+    body.style.height = '100%';
+    body.style.margin = '0';
+    body.style.backgroundColor = '#0a0a0a';
+    body.style.overflow = 'hidden';
+    const root =
+      document.getElementById('root') ||
+      document.getElementById('__next') ||
+      (document.querySelector('#root') as HTMLElement | null);
+    if (root) {
+      root.style.height = '100%';
+      root.style.backgroundColor = '#0a0a0a';
+    }
+  }, []);
+
   useEffect(() => {
     checkSession();
   }, [checkSession]);
 
-  // RBAC
   useEffect(() => {
     if (isLoading) return;
 
@@ -53,7 +74,7 @@ export default function RootLayout() {
     const inAdmin = root === 'admin';
 
     if (!isAuthenticated || !user) {
-      if (root && root !== '(auth)' && root !== 'index') {
+      if (root && !inAuth && root !== 'index') {
         router.replace('/(auth)/login');
       }
       return;
@@ -80,7 +101,11 @@ export default function RootLayout() {
     </View>
   );
 
-  const appContent = isLoading ? loadingScreen : <AppStack />;
+  const appContent = (
+    <View style={styles.fill}>
+      {isLoading ? loadingScreen : <AppStack />}
+    </View>
+  );
 
   if (Platform.OS === 'web') {
     return (
@@ -102,24 +127,29 @@ export default function RootLayout() {
 }
 
 const styles = StyleSheet.create({
+  fill: {
+    flex: 1,
+    width: '100%',
+    height: '100%',
+    backgroundColor: '#001a0e',
+  },
   webShell: {
     flex: 1,
+    width: '100%',
+    height: '100%',
     backgroundColor: '#0a0a0a',
     alignItems: 'center',
     justifyContent: 'center',
-    minHeight: '100vh' as unknown as number,
   },
   phoneFrame: {
     width: 390,
     height: 844,
-    maxHeight: '92vh' as unknown as number,
     backgroundColor: '#001a0e',
     borderRadius: 40,
     borderWidth: 12,
     borderColor: '#1f2937',
     overflow: 'hidden',
-    // @ts-expect-error web shadow
-    boxShadow: '0 25px 50px rgba(0,0,0,0.5)',
+    position: 'relative',
   },
   nativeRoot: {
     flex: 1,
@@ -127,12 +157,14 @@ const styles = StyleSheet.create({
   },
   loading: {
     flex: 1,
+    width: '100%',
+    height: '100%',
     backgroundColor: '#001a0e',
     alignItems: 'center',
     justifyContent: 'center',
   },
   brand: {
-    color: '#fff',
+    color: '#ffffff',
     fontSize: 28,
     fontWeight: '700',
   },

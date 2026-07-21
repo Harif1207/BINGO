@@ -12,7 +12,14 @@ export default function Index() {
 
   if (isLoading) {
     return (
-      <View className="flex-1 bg-forest-bg items-center justify-center">
+      <View
+        style={{
+          flex: 1,
+          backgroundColor: '#001a0e',
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
         <ActivityIndicator color="#10B981" />
       </View>
     );
