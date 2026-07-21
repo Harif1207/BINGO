@@ -10,6 +10,7 @@ npm-debug.*
 *.orig.*
 web-build/
 .env
+workers/mqtt-bridge/.env
 
 # macOS
 .DS_Store
