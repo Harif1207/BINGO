@@ -1,6 +1,4 @@
 import React, { useState } from 'react';
-import { useLanguageStore } from '@/stores/languageStore';
-import { LANGUAGE_STRINGS } from '@/constants/languageStrings';
 import {
   View,
   Text,
@@ -8,20 +6,25 @@ import {
   KeyboardAvoidingView,
   Platform,
   TouchableOpacity,
+  TextInput,
   Alert,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Mail, Lock, User as UserIcon, Trash2 } from 'lucide-react-native';
-import { Button, Input } from '@/components';
+import { Mail, Lock, User as UserIcon, Truck, Leaf } from 'lucide-react-native';
+import { Button, GlassCard, StatusBadge } from '@/components';
 import { useAuthStore } from '@/stores/authStore';
 import { UserRole } from '@/types';
 
+/**
+ * Login — Supabase Auth via useAuthStore.login.
+ * Post-auth navigation is handled by root _layout RBAC.
+ */
 export default function LoginScreen() {
-  const lang = useLanguageStore((s) => s.language) || 'en';
-  const STR = LANGUAGE_STRINGS[lang] || LANGUAGE_STRINGS['en'];
   const router = useRouter();
   const login = useAuthStore((state) => state.login);
+  const authError = useAuthStore((state) => state.error);
+  const clearError = useAuthStore((state) => state.clearError);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -31,53 +34,50 @@ export default function LoginScreen() {
 
   const validateForm = () => {
     let valid = true;
-    const newErrors = { email: '', password: '' };
+    const next = { email: '', password: '' };
 
     if (!email.trim()) {
-      newErrors.email = STR.email + ' ' + (lang === 'id' ? 'harus diisi' : lang === 'ja' ? 'は必須です' : 'is required');
+      next.email = 'Email harus diisi';
       valid = false;
     } else if (!/\S+@\S+\.\S+/.test(email)) {
-      newErrors.email = lang === 'id' ? 'Format email tidak valid' : lang === 'ja' ? 'メール形式が正しくありません' : 'Invalid email format';
+      next.email = 'Format email tidak valid';
       valid = false;
     }
 
     if (!password.trim()) {
-      newErrors.password = STR.password + ' ' + (lang === 'id' ? 'harus diisi' : lang === 'ja' ? 'は必須です' : 'is required');
+      next.password = 'Password harus diisi';
       valid = false;
     } else if (password.length < 6) {
-      newErrors.password = lang === 'id' ? 'Password minimal 6 karakter' : lang === 'ja' ? 'パスワードは6文字以上です' : 'Password must be at least 6 characters';
+      next.password = 'Password minimal 6 karakter';
       valid = false;
     }
 
-    setErrors(newErrors);
+    setErrors(next);
     return valid;
   };
 
   const handleLogin = async () => {
+    clearError();
     if (!validateForm()) return;
 
     setIsLoading(true);
     try {
-      await login(email, password, selectedRole);
-      // Navigate based on role
-      if (selectedRole === 'admin') {
-        router.replace('/admin/dashboard');
-      } else if (selectedRole === 'collector') {
-        router.replace('/(tabs-collector)/dashboard');
-      } else {
-        router.replace('/(tabs-user)/home');
+      // Uses existing authStore (signInWithPassword under the hood).
+      // Role routing is automatic via app/_layout.tsx.
+      await login(email.trim(), password, selectedRole);
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'Login gagal. Coba lagi.';
+      if (message.toLowerCase().includes('konfirmasi')) {
+        Alert.alert('Konfirmasi Email', message);
       }
-    } catch (error: any) {
-      let message = STR.error + ': ' + (error?.message || 'Login gagal');
-      Alert.alert(STR.error, message);
-      setErrors((prev) => ({ ...prev, password: message }));
     } finally {
       setIsLoading(false);
     }
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-primary">
+    <SafeAreaView className="flex-1 bg-forest-bg">
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         className="flex-1"
@@ -85,186 +85,151 @@ export default function LoginScreen() {
         <ScrollView
           contentContainerStyle={{ flexGrow: 1 }}
           keyboardShouldPersistTaps="handled"
+          className="px-5"
         >
-          {/* Header Section */}
-          <View className="items-center pt-12 pb-8">
-            <View className="bg-white rounded-full p-6 mb-4">
-              <Trash2 size={48} color="#10B981" />
+          <View className="items-center pt-14 pb-10">
+            <View className="w-20 h-20 rounded-full items-center justify-center mb-5 bg-mint-subtle border border-mint/30">
+              <Leaf size={36} color="#34D399" />
             </View>
-            <Text className="text-white text-4xl font-bold mb-2">BinGo!</Text>
-            <Text className="text-white/80 text-base">
-              Smart Waste Management
-            </Text>
-            <Text className="text-white/60 text-xs mt-2">
-              Created by Haikal Syarif
+            <Text className="text-white text-4xl font-bold tracking-tight">BinGo!</Text>
+            <Text className="text-secondary-400 text-sm mt-2">
+              Eco-Smart Waste · Palembang
             </Text>
           </View>
 
-          {/* Form Section */}
-          <View className="flex-1 bg-white rounded-t-3xl px-6 pt-8">
-            <Text className="text-secondary-900 text-2xl font-bold mb-2">
-              {STR.login}
-            </Text>
-            <Text className="text-secondary-600 text-base mb-8">
-              {lang === 'id' ? 'Masuk untuk melanjutkan' : lang === 'ja' ? '続行するにはログインしてください' : 'Login to continue'}
+          <GlassCard padding="lg" className="mb-8">
+            <Text className="text-white text-2xl font-semibold mb-1">Masuk</Text>
+            <Text className="text-secondary-400 text-sm mb-6">
+              Gunakan akun Supabase Anda
             </Text>
 
-
-                    <TouchableOpacity
-                      className={`flex-1 py-4 px-4 rounded-xl border-2 ${
-                        selectedRole === 'admin'
-                          ? 'bg-primary-50 border-primary'
-                          : 'bg-white border-secondary-200'
-                      }`}
-                      onPress={() => setSelectedRole('admin')}
-                    >
-                      <View className="items-center">
-                        <UserIcon
-                          size={24}
-                          color={selectedRole === 'admin' ? '#10B981' : '#6B7280'}
-                        />
-                        <Text
-                          className={`mt-2 font-semibold ${
-                            selectedRole === 'admin'
-                              ? 'text-primary'
-                              : 'text-secondary-600'
-                          }`}
-                        >
-                          {lang === 'id' ? 'Admin' : lang === 'ja' ? '管理者' : 'Admin'}
-                        </Text>
-                      </View>
-                    </TouchableOpacity>
-            {/* Role Selection */}
-            <View className="mb-6">
-              <Text className="text-secondary-700 font-medium mb-3 text-sm">
-                {lang === 'id' ? 'Saya adalah' : lang === 'ja' ? '私は' : 'I am'}
-              </Text>
-              <View className="flex-row gap-3">
-                <TouchableOpacity
-                  className={`flex-1 py-4 px-4 rounded-xl border-2 ${
-                    selectedRole === 'user'
-                      ? 'bg-primary-50 border-primary'
-                      : 'bg-white border-secondary-200'
+            <Text className="text-secondary-300 text-xs font-semibold uppercase tracking-widest mb-3">
+              Masuk sebagai
+            </Text>
+            <View className="flex-row gap-3 mb-6">
+              <TouchableOpacity
+                className={`flex-1 py-4 rounded-xl border items-center ${
+                  selectedRole === 'user'
+                    ? 'bg-mint-subtle border-mint'
+                    : 'bg-forest-surface/60 border-forest-border'
+                }`}
+                onPress={() => setSelectedRole('user')}
+                activeOpacity={0.85}
+              >
+                <UserIcon
+                  size={22}
+                  color={selectedRole === 'user' ? '#34D399' : '#9CA3AF'}
+                />
+                <Text
+                  className={`mt-2 font-semibold text-sm ${
+                    selectedRole === 'user' ? 'text-mint-bright' : 'text-secondary-400'
                   }`}
-                  onPress={() => setSelectedRole('user')}
                 >
-                  <View className="items-center">
-                    <UserIcon
-                      size={24}
-                      color={selectedRole === 'user' ? '#10B981' : '#6B7280'}
-                    />
-                    <Text
-                      className={`mt-2 font-semibold ${
-                        selectedRole === 'user'
-                          ? 'text-primary'
-                          : 'text-secondary-600'
-                      }`}
-                    >
-                      {lang === 'id' ? 'Warga' : lang === 'ja' ? '市民' : 'User'}
-                    </Text>
-                  </View>
-                </TouchableOpacity>
+                  Warga
+                </Text>
+              </TouchableOpacity>
 
-                <TouchableOpacity
-                  className={`flex-1 py-4 px-4 rounded-xl border-2 ${
+              <TouchableOpacity
+                className={`flex-1 py-4 rounded-xl border items-center ${
+                  selectedRole === 'collector'
+                    ? 'bg-mint-subtle border-mint'
+                    : 'bg-forest-surface/60 border-forest-border'
+                }`}
+                onPress={() => setSelectedRole('collector')}
+                activeOpacity={0.85}
+              >
+                <Truck
+                  size={22}
+                  color={selectedRole === 'collector' ? '#34D399' : '#9CA3AF'}
+                />
+                <Text
+                  className={`mt-2 font-semibold text-sm ${
                     selectedRole === 'collector'
-                      ? 'bg-primary-50 border-primary'
-                      : 'bg-white border-secondary-200'
+                      ? 'text-mint-bright'
+                      : 'text-secondary-400'
                   }`}
-                  onPress={() => setSelectedRole('collector')}
                 >
-                  <View className="items-center">
-                    <Trash2
-                      size={24}
-                      color={selectedRole === 'collector' ? '#10B981' : '#6B7280'}
-                    />
-                    <Text
-                      className={`mt-2 font-semibold ${
-                        selectedRole === 'collector'
-                          ? 'text-primary'
-                          : 'text-secondary-600'
-                      }`}
-                    >
-                      {lang === 'id' ? 'Petugas' : lang === 'ja' ? '収集員' : 'Collector'}
-                    </Text>
-                  </View>
-                </TouchableOpacity>
-              </View>
+                  Petugas
+                </Text>
+              </TouchableOpacity>
             </View>
 
-            {/* Email Input */}
-            <Input
-              label={STR.email}
-              placeholder={lang === 'id' ? 'Masukkan email Anda' : lang === 'ja' ? 'メールアドレスを入力' : 'Enter your email'}
-              value={email}
-              onChangeText={(text) => {
-                setEmail(text);
-                setErrors((prev) => ({ ...prev, email: '' }));
-              }}
-              error={errors.email}
-              keyboardType="email-address"
-              autoCapitalize="none"
-              leftIcon={<Mail size={20} color="#6B7280" />}
-            />
+            <Text className="text-secondary-300 text-sm font-medium mb-2">Email</Text>
+            <View
+              className={`flex-row items-center rounded-xl px-4 py-3 mb-1 border bg-forest-surface ${
+                errors.email ? 'border-danger' : 'border-forest-border'
+              }`}
+            >
+              <Mail size={18} color="#9CA3AF" />
+              <TextInput
+                className="flex-1 ml-3 text-white text-base"
+                placeholder="nama@email.com"
+                placeholderTextColor="#6B7280"
+                value={email}
+                autoCapitalize="none"
+                keyboardType="email-address"
+                onChangeText={(t) => {
+                  setEmail(t);
+                  setErrors((p) => ({ ...p, email: '' }));
+                  clearError();
+                }}
+              />
+            </View>
+            {!!errors.email && (
+              <Text className="text-danger text-xs mb-3 ml-1">{errors.email}</Text>
+            )}
+            {!errors.email && <View className="mb-3" />}
 
-            {/* Password Input */}
-            <Input
-              label={STR.password}
-              placeholder={lang === 'id' ? 'Masukkan password Anda' : lang === 'ja' ? 'パスワードを入力' : 'Enter your password'}
-              value={password}
-              onChangeText={(text) => {
-                setPassword(text);
-                setErrors((prev) => ({ ...prev, password: '' }));
-              }}
-              error={errors.password}
-              secureTextEntry
-              leftIcon={<Lock size={20} color="#6B7280" />}
-            />
+            <Text className="text-secondary-300 text-sm font-medium mb-2">Password</Text>
+            <View
+              className={`flex-row items-center rounded-xl px-4 py-3 mb-1 border bg-forest-surface ${
+                errors.password ? 'border-danger' : 'border-forest-border'
+              }`}
+            >
+              <Lock size={18} color="#9CA3AF" />
+              <TextInput
+                className="flex-1 ml-3 text-white text-base"
+                placeholder="Minimal 6 karakter"
+                placeholderTextColor="#6B7280"
+                value={password}
+                secureTextEntry
+                onChangeText={(t) => {
+                  setPassword(t);
+                  setErrors((p) => ({ ...p, password: '' }));
+                  clearError();
+                }}
+              />
+            </View>
+            {!!errors.password && (
+              <Text className="text-danger text-xs mb-3 ml-1">{errors.password}</Text>
+            )}
+            {!errors.password && <View className="mb-3" />}
 
-            {/* Login Button */}
+            {!!authError && (
+              <View className="mb-4">
+                <StatusBadge label="Auth Error" variant="critical" className="mb-2" />
+                <Text className="text-red-300 text-sm">{authError}</Text>
+              </View>
+            )}
+
             <Button
-              title={STR.login}
+              title="Masuk"
               onPress={handleLogin}
               isLoading={isLoading}
-              className="mb-4"
+              className="mb-4 bg-mint"
             />
 
-            {/* Forgot Password Link */}
-            <View className="flex-row justify-center items-center mb-2">
-              <TouchableOpacity onPress={() => router.push('/auth/forgot-password')}>
-                <Text className="text-primary font-semibold text-sm">
-                  {lang === 'id' ? 'Lupa Password?' : lang === 'ja' ? 'パスワードを忘れましたか？' : 'Forgot Password?'}
-                </Text>
-              </TouchableOpacity>
-            </View>
-            {/* Register Link */}
             <View className="flex-row justify-center items-center">
-              <Text className="text-secondary-600 text-sm">
-                {lang === 'id' ? 'Belum punya akun?' : lang === 'ja' ? 'アカウントをお持ちでないですか？' : "Don't have an account?"} 
-              </Text>
+              <Text className="text-secondary-400 text-sm">Belum punya akun? </Text>
               <TouchableOpacity onPress={() => router.push('/(auth)/register')}>
-                <Text className="text-primary font-semibold text-sm">
-                  {STR.register}
-                </Text>
+                <Text className="text-mint-bright font-semibold text-sm">Daftar</Text>
               </TouchableOpacity>
             </View>
+          </GlassCard>
 
-            {/* Demo Credentials */}
-            <View className="mt-8 p-4 bg-secondary-50 rounded-xl">
-              <Text className="text-secondary-700 text-xs font-medium mb-2">
-                Demo Accounts Default
-              </Text>
-              <Text className="text-secondary-600 text-xs mb-1">
-                🟢 warga@bingo.com / warga123 (Warga)
-              </Text>
-              <Text className="text-secondary-600 text-xs mb-1">
-                🚛 sopir@bingo.com / sopir123 (Petugas)
-              </Text>
-              <Text className="text-secondary-600 text-xs">
-                👨‍💼 admin@bingo.com / admin123 (Admin)
-              </Text>
-            </View>
-          </View>
+          <Text className="text-center text-secondary-500 text-xs pb-8">
+            Supabase Auth · Eco-Professional
+          </Text>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>

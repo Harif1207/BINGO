@@ -1,32 +1,311 @@
 import { create } from 'zustand';
-import { Task, PickupRequest } from '@/types';
+import { RealtimeChannel } from '@supabase/supabase-js';
+import { Task, PickupRequest, SmartBin } from '@/types';
+import { Database } from '@/types/database';
+import { isSupabaseConfigured, supabase } from '@/lib/supabase';
+import { useBinStore } from '@/stores/binStore';
+
+type TaskRow = Database['public']['Tables']['tasks']['Row'];
 
 interface TaskState {
   tasks: Task[];
   pickupRequests: PickupRequest[];
   isLoading: boolean;
-  newRequestsCount: number; // Count of new pickup requests for collectors
+  error: string | null;
+  newRequestsCount: number;
+  isSubscribed: boolean;
+  _channel: RealtimeChannel | null;
+
+  fetchTasks: () => Promise<void>;
+  subscribeToTasks: () => void;
+  unsubscribeFromTasks: () => void;
+  acceptTask: (taskId: string) => Promise<void>;
+  completeTask: (taskId: string, proofLocalUri?: string) => Promise<void>;
+
+  // Local helpers (pickup modal / legacy screens — until Phase 5 writes to Supabase)
   addTask: (task: Task) => void;
   updateTask: (taskId: string, updates: Partial<Task>) => void;
   addPickupRequest: (request: PickupRequest) => void;
   updatePickupRequest: (requestId: string, updates: Partial<PickupRequest>) => void;
-  assignPickupToCollector: (requestId: string, collectorId: string, collectorName: string) => void;
-  completePickupRequest: (requestId: string, photoVerification?: any) => void;
+  assignPickupToCollector: (
+    requestId: string,
+    collectorId: string,
+    collectorName: string
+  ) => void;
+  completePickupRequest: (requestId: string, photoVerification?: unknown) => void;
   clearNewRequestsCount: () => void;
   getTasksByStatus: (status: Task['status']) => Task[];
   getRequestsByStatus: (status: PickupRequest['status']) => PickupRequest[];
   getPendingRequestsForCollector: () => PickupRequest[];
+  clearError: () => void;
+}
+
+function mapRowToTask(row: TaskRow): Task {
+  return {
+    id: row.id,
+    type: row.type,
+    location: {
+      latitude: row.latitude,
+      longitude: row.longitude,
+    },
+    address: row.address,
+    description: row.description,
+    priority: row.priority,
+    status: row.status,
+    createdAt: new Date(row.created_at),
+    binId: row.smart_bin_id ?? undefined,
+    proofUrl: row.proof_url ?? undefined,
+    smartBin: row.smart_bin_id
+      ? ({ id: row.smart_bin_id } as SmartBin)
+      : undefined,
+  };
 }
 
 export const useTaskStore = create<TaskState>((set, get) => ({
   tasks: [],
   pickupRequests: [],
   isLoading: false,
+  error: null,
   newRequestsCount: 0,
+  isSubscribed: false,
+  _channel: null,
+
+  clearError: () => set({ error: null }),
+
+  fetchTasks: async () => {
+    if (!isSupabaseConfigured) {
+      set({ error: 'Supabase belum dikonfigurasi', isLoading: false });
+      return;
+    }
+
+    set({ isLoading: true, error: null });
+
+    try {
+      const { data, error } = await supabase
+        .from('tasks')
+        .select('*')
+        .in('status', ['new', 'in-progress', 'completed'])
+        .order('created_at', { ascending: false });
+
+      if (error) throw error;
+
+      const tasks = (data ?? []).map(mapRowToTask);
+      const newCount = tasks.filter((t) => t.status === 'new').length;
+
+      set({
+        tasks,
+        isLoading: false,
+        error: null,
+        newRequestsCount: newCount,
+      });
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Gagal memuat tugas';
+      console.error('[TaskStore] fetchTasks:', message);
+      set({ error: message, isLoading: false });
+    }
+  },
+
+  subscribeToTasks: () => {
+    if (!isSupabaseConfigured || get()._channel) return;
+
+    const channel = supabase
+      .channel('tasks-realtime')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'tasks' },
+        (payload) => {
+          if (payload.eventType === 'DELETE') {
+            const oldRow = payload.old as Partial<TaskRow>;
+            if (oldRow.id) {
+              set((s) => ({
+                tasks: s.tasks.filter((t) => t.id !== oldRow.id),
+                newRequestsCount: s.tasks.filter(
+                  (t) => t.id !== oldRow.id && t.status === 'new'
+                ).length,
+              }));
+            }
+            return;
+          }
+
+          const row = payload.new as TaskRow;
+          if (!row?.id) return;
+          const mapped = mapRowToTask(row);
+
+          set((s) => {
+            const exists = s.tasks.some((t) => t.id === mapped.id);
+            const tasks = exists
+              ? s.tasks.map((t) => (t.id === mapped.id ? mapped : t))
+              : [mapped, ...s.tasks];
+            return {
+              tasks,
+              newRequestsCount: tasks.filter((t) => t.status === 'new').length,
+            };
+          });
+        }
+      )
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') set({ isSubscribed: true });
+        if (status === 'CHANNEL_ERROR') {
+          set({
+            isSubscribed: false,
+            error: 'Realtime tugas gagal tersambung',
+          });
+        }
+      });
+
+    set({ _channel: channel });
+  },
+
+  unsubscribeFromTasks: () => {
+    const channel = get()._channel;
+    if (channel) supabase.removeChannel(channel);
+    set({ _channel: null, isSubscribed: false });
+  },
+
+  acceptTask: async (taskId) => {
+    if (!isSupabaseConfigured) {
+      throw new Error('Supabase belum dikonfigurasi');
+    }
+
+    try {
+      const { data, error } = await supabase
+        .from('tasks')
+        .update({ status: 'in-progress' })
+        .eq('id', taskId)
+        .eq('status', 'new')
+        .select('*')
+        .maybeSingle();
+
+      if (error) throw error;
+      if (!data) throw new Error('Tugas tidak ditemukan atau sudah diambil');
+
+      const mapped = mapRowToTask(data);
+      set((s) => ({
+        tasks: s.tasks.map((t) => (t.id === taskId ? mapped : t)),
+        newRequestsCount: s.tasks.filter(
+          (t) => t.id !== taskId && t.status === 'new'
+        ).length,
+        error: null,
+      }));
+
+      // Sync linked pickup request if any
+      if (data.pickup_request_id) {
+        const user = (await import('@/stores/authStore')).useAuthStore.getState()
+          .user;
+        await supabase
+          .from('pickup_requests')
+          .update({
+            status: 'in-progress',
+            collector_id: user?.id ?? null,
+            collector_name: user?.name ?? null,
+          })
+          .eq('id', data.pickup_request_id);
+      }
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Gagal menerima tugas';
+      set({ error: message });
+      throw new Error(message);
+    }
+  },
+
+  completeTask: async (taskId, proofLocalUri) => {
+    if (!isSupabaseConfigured) {
+      throw new Error('Supabase belum dikonfigurasi');
+    }
+
+    try {
+      const existing = get().tasks.find((t) => t.id === taskId);
+      let proofUrl: string | undefined;
+
+      if (proofLocalUri) {
+        const authUser = (
+          await import('@/stores/authStore')
+        ).useAuthStore.getState().user;
+        if (!authUser?.id) {
+          throw new Error('Sesi petugas tidak valid untuk upload bukti');
+        }
+
+        const { uploadTaskProof } = await import('@/services/taskProofUpload');
+        proofUrl = await uploadTaskProof({
+          localUri: proofLocalUri,
+          taskId,
+          userId: authUser.id,
+        });
+      }
+
+      const { data, error } = await supabase
+        .from('tasks')
+        .update({
+          status: 'completed',
+          completed_at: new Date().toISOString(),
+          ...(proofUrl ? { proof_url: proofUrl } : {}),
+        })
+        .eq('id', taskId)
+        .in('status', ['new', 'in-progress'])
+        .select('*')
+        .maybeSingle();
+
+      if (error) throw error;
+      if (!data) throw new Error('Tugas tidak ditemukan atau sudah selesai');
+
+      const mapped = mapRowToTask(data);
+      set((s) => ({
+        tasks: s.tasks.map((t) => (t.id === taskId ? mapped : t)),
+        error: null,
+      }));
+
+      // Empty related smart bin in Supabase + local cache
+      const binId = data.smart_bin_id || existing?.binId;
+      if (binId) {
+        const now = new Date().toISOString();
+        const { error: binError } = await supabase
+          .from('smart_bins')
+          .update({
+            fill_level: 0,
+            status: 'active',
+            last_emptied: now,
+            last_updated: now,
+          })
+          .eq('id', binId);
+
+        if (binError) {
+          console.error('[TaskStore] empty bin failed:', binError.message);
+        } else {
+          useBinStore.getState().updateBin(binId, {
+            fillLevel: 0,
+            status: 'active',
+            lastEmptied: new Date(),
+            lastUpdated: now,
+          });
+        }
+      }
+
+      if (data.pickup_request_id) {
+        await supabase
+          .from('pickup_requests')
+          .update({
+            status: 'completed',
+            completed_at: new Date().toISOString(),
+          })
+          .eq('id', data.pickup_request_id);
+      }
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Gagal menyelesaikan tugas';
+      set({ error: message });
+      throw new Error(message);
+    }
+  },
 
   addTask: (task) =>
     set((state) => ({
       tasks: [task, ...state.tasks],
+      newRequestsCount:
+        task.status === 'new'
+          ? state.newRequestsCount + 1
+          : state.newRequestsCount,
     })),
 
   updateTask: (taskId, updates) =>
@@ -39,7 +318,7 @@ export const useTaskStore = create<TaskState>((set, get) => ({
   addPickupRequest: (request) =>
     set((state) => ({
       pickupRequests: [request, ...state.pickupRequests],
-      newRequestsCount: state.newRequestsCount + 1, // Increment for new pickup requests
+      newRequestsCount: state.newRequestsCount + 1,
     })),
 
   updatePickupRequest: (requestId, updates) =>
@@ -52,43 +331,40 @@ export const useTaskStore = create<TaskState>((set, get) => ({
   assignPickupToCollector: (requestId, collectorId, collectorName) =>
     set((state) => ({
       pickupRequests: state.pickupRequests.map((req) =>
-        req.id === requestId ? { 
-          ...req, 
-          status: 'assigned' as const, 
-          collectorId, 
-          collectorName,
-          scheduledAt: new Date()
-        } : req
+        req.id === requestId
+          ? {
+              ...req,
+              status: 'assigned' as const,
+              collectorId,
+              collectorName,
+              scheduledAt: new Date(),
+            }
+          : req
       ),
     })),
 
   completePickupRequest: (requestId, photoVerification) =>
     set((state) => ({
       pickupRequests: state.pickupRequests.map((req) =>
-        req.id === requestId ? { 
-          ...req, 
-          status: 'completed' as const, 
-          completedAt: new Date(),
-          photoVerification,
-          bingoPointsAwarded: req.estimatedWeight * 10 // 10 points per kg
-        } : req
+        req.id === requestId
+          ? {
+              ...req,
+              status: 'completed' as const,
+              completedAt: new Date(),
+              photoVerification: photoVerification as PickupRequest['photoVerification'],
+              bingoPointsAwarded: req.estimatedWeight * 10,
+            }
+          : req
       ),
     })),
 
-  clearNewRequestsCount: () =>
-    set(() => ({
-      newRequestsCount: 0,
-    })),
+  clearNewRequestsCount: () => set({ newRequestsCount: 0 }),
 
-  getTasksByStatus: (status) => {
-    return get().tasks.filter((task) => task.status === status);
-  },
+  getTasksByStatus: (status) => get().tasks.filter((t) => t.status === status),
 
-  getRequestsByStatus: (status) => {
-    return get().pickupRequests.filter((req) => req.status === status);
-  },
+  getRequestsByStatus: (status) =>
+    get().pickupRequests.filter((req) => req.status === status),
 
-  getPendingRequestsForCollector: () => {
-    return get().pickupRequests.filter((req) => req.status === 'pending');
-  },
+  getPendingRequestsForCollector: () =>
+    get().pickupRequests.filter((req) => req.status === 'pending'),
 }));

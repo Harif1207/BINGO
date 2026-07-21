@@ -1,8 +1,9 @@
 import React from 'react';
 import { View, Text, TouchableOpacity } from 'react-native';
 import { Task } from '@/types';
-import { Card } from './Card';
-import { MapPin, AlertCircle, Trash2, Clock } from 'lucide-react-native';
+import { GlassCard } from './ui/GlassCard';
+import { StatusBadge, statusToVariant } from './ui/StatusBadge';
+import { MapPin, AlertCircle, Trash2, Clock, Image as ImageIcon } from 'lucide-react-native';
 
 interface TaskCardProps {
   task: Task;
@@ -10,89 +11,69 @@ interface TaskCardProps {
 }
 
 export const TaskCard: React.FC<TaskCardProps> = ({ task, onPress }) => {
-  const getPriorityColor = (priority: string) => {
-    switch (priority) {
-      case 'high':
-        return 'bg-danger';
-      case 'medium':
-        return 'bg-warning';
-      default:
-        return 'bg-success';
-    }
-  };
-
-  const getStatusBadgeColor = (status: string) => {
-    switch (status) {
-      case 'new':
-        return 'bg-blue-500';
-      case 'in-progress':
-        return 'bg-warning';
-      case 'completed':
-        return 'bg-success';
-      default:
-        return 'bg-secondary-400';
-    }
-  };
-
-  const formatDate = (date: Date) => {
-    return new Date(date).toLocaleString('en-US', {
-      month: 'short',
+  const formatDate = (date: Date) =>
+    new Date(date).toLocaleString('id-ID', {
       day: 'numeric',
+      month: 'short',
       hour: '2-digit',
       minute: '2-digit',
     });
-  };
+
+  const priorityVariant =
+    task.priority === 'high'
+      ? 'critical'
+      : task.priority === 'medium'
+        ? 'warning'
+        : 'success';
 
   return (
-    <TouchableOpacity onPress={onPress}>
-      <Card variant="elevated" className="mb-3">
+    <TouchableOpacity onPress={onPress} activeOpacity={0.9}>
+      <GlassCard
+        padding="md"
+        highlighted={task.type === 'smart-bin-alert' && task.status === 'new'}
+      >
         <View className="flex-row items-start justify-between mb-3">
-          <View className="flex-row items-center flex-1">
+          <View className="flex-row items-center flex-1 pr-2">
             {task.type === 'smart-bin-alert' ? (
-              <AlertCircle size={20} color="#EF4444" />
+              <AlertCircle size={18} color="#F87171" />
             ) : (
-              <Trash2 size={20} color="#10B981" />
+              <Trash2 size={18} color="#34D399" />
             )}
-            <Text className="ml-2 font-semibold text-secondary-900 text-base flex-1">
-              {task.type === 'smart-bin-alert' ? 'Smart Bin Alert' : 'Pickup Request'}
+            <Text className="ml-2 font-semibold text-white text-sm flex-1">
+              {task.type === 'smart-bin-alert' ? 'Alert Tong IoT' : 'Request Warga'}
             </Text>
           </View>
-          <View className="flex-row gap-2">
-            <View
-              className={`${getPriorityColor(task.priority)} px-2 py-1 rounded-full`}
-            >
-              <Text className="text-white text-xs font-bold uppercase">
-                {task.priority}
-              </Text>
-            </View>
-            <View
-              className={`${getStatusBadgeColor(task.status)} px-2 py-1 rounded-full`}
-            >
-              <Text className="text-white text-xs font-bold capitalize">
-                {task.status.replace('-', ' ')}
-              </Text>
-            </View>
+          <View className="flex-row gap-1.5">
+            <StatusBadge label={task.priority} variant={priorityVariant} />
+            <StatusBadge
+              label={task.status.replace('-', ' ')}
+              variant={statusToVariant(task.status)}
+            />
           </View>
         </View>
 
         <View className="flex-row items-start mb-2">
-          <MapPin size={16} color="#6B7280" />
-          <Text className="ml-2 text-secondary-600 text-sm flex-1">
-            {task.address}
-          </Text>
+          <MapPin size={14} color="#9CA3AF" />
+          <Text className="ml-2 text-secondary-400 text-sm flex-1">{task.address}</Text>
         </View>
 
-        <Text className="text-secondary-700 text-sm mb-3">
-          {task.description}
-        </Text>
+        <Text className="text-secondary-300 text-sm mb-3">{task.description}</Text>
 
-        <View className="flex-row items-center">
-          <Clock size={14} color="#6B7280" />
-          <Text className="ml-1 text-secondary-500 text-xs">
-            {formatDate(task.createdAt)}
-          </Text>
+        <View className="flex-row items-center justify-between">
+          <View className="flex-row items-center">
+            <Clock size={12} color="#6B7280" />
+            <Text className="ml-1 text-secondary-500 text-xs">
+              {formatDate(task.createdAt)}
+            </Text>
+          </View>
+          {task.proofUrl ? (
+            <View className="flex-row items-center">
+              <ImageIcon size={12} color="#34D399" />
+              <Text className="ml-1 text-mint text-xs font-medium">Ada bukti</Text>
+            </View>
+          ) : null}
         </View>
-      </Card>
+      </GlassCard>
     </TouchableOpacity>
   );
 };

@@ -62,6 +62,7 @@ export interface Location {
 
 export interface SmartBin {
   id: string;
+  name?: string;
   location: Location & { address?: string };
   address?: string; // backward compatibility
   fillLevel: number; // 0-100
@@ -72,7 +73,7 @@ export interface SmartBin {
   status: 'active' | 'maintenance' | 'full' | 'critical' | 'high' | 'medium' | 'low' | 'empty';
   batteryLevel?: number; // 0-100
   temperature?: number; // in Celsius
-  type?: 'public' | 'private';
+  type?: 'public' | 'private' | 'residential';
 }
 
 export interface PickupRequest {
@@ -109,6 +110,7 @@ export interface Task {
   smartBin?: SmartBin;
   photoVerification?: PhotoVerification;
   binId?: string;
+  proofUrl?: string;
 }
 
 export interface Route {

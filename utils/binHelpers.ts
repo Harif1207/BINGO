@@ -1,45 +1,33 @@
 import { SmartBin } from '@/types';
 
 /**
- * Get marker color based on bin fill level
- * Red: ≥90% (Critical)
- * Yellow: 50-89% (Warning)
- * Green: <50% (Normal)
+ * Marker / status color by fill level (Phase 3):
+ * Green: <70%
+ * Yellow: 70–89%
+ * Red: ≥90%
  */
 export function getBinMarkerColor(fillLevel: number): string {
-  if (fillLevel >= 90) return '#EF4444'; // Red - Critical
-  if (fillLevel >= 50) return '#F59E0B'; // Yellow/Orange - Warning
-  return '#10B981'; // Green - Normal
+  if (fillLevel >= 90) return '#EF4444';
+  if (fillLevel >= 70) return '#F59E0B';
+  return '#10B981';
 }
 
-/**
- * Get bin status label based on fill level
- */
 export function getBinStatusLabel(fillLevel: number): string {
-  if (fillLevel >= 90) return 'Penuh';
-  if (fillLevel >= 50) return 'Setengah Penuh';
-  return 'Kosong';
+  if (fillLevel >= 90) return 'Kritis';
+  if (fillLevel >= 70) return 'Hampir Penuh';
+  return 'Aman';
 }
 
-/**
- * Get bin priority based on fill level
- */
 export function getBinPriority(fillLevel: number): 'low' | 'medium' | 'high' {
   if (fillLevel >= 90) return 'high';
-  if (fillLevel >= 50) return 'medium';
+  if (fillLevel >= 70) return 'medium';
   return 'low';
 }
 
-/**
- * Check if bin needs immediate attention
- */
 export function isBinCritical(bin: SmartBin): boolean {
   return bin.fillLevel >= 90;
 }
 
-/**
- * Format bin fill level for display
- */
 export function formatFillLevel(fillLevel: number): string {
   return `${Math.round(fillLevel)}%`;
 }
