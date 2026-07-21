@@ -1,8 +1,14 @@
 import React from 'react';
 import { View, Text, TouchableOpacity } from 'react-native';
 import { SmartBin } from '@/types';
-import { Card } from './Card';
+import { GlassCard } from './ui/GlassCard';
+import { StatusBadge } from './ui/StatusBadge';
 import { Trash2, MapPin, AlertTriangle } from 'lucide-react-native';
+import {
+  formatFillLevel,
+  getBinMarkerColor,
+  getBinStatusLabel,
+} from '@/utils/binHelpers';
 
 interface BinMarkerCardProps {
   bin: SmartBin;
@@ -10,80 +16,76 @@ interface BinMarkerCardProps {
 }
 
 export const BinMarkerCard: React.FC<BinMarkerCardProps> = ({ bin, onPress }) => {
-  const getStatusColor = (fillLevel: number) => {
-    if (fillLevel >= 90) return 'bg-danger';
-    if (fillLevel >= 50) return 'bg-warning';
-    return 'bg-success';
-  };
-
-  const getStatusText = (fillLevel: number) => {
-    if (fillLevel >= 90) return 'Critical';
-    if (fillLevel >= 50) return 'Medium';
-    return 'Low';
-  };
+  const color = getBinMarkerColor(bin.fillLevel);
+  const variant =
+    bin.fillLevel >= 90
+      ? 'critical'
+      : bin.fillLevel >= 70
+        ? 'warning'
+        : 'success';
 
   return (
-    <TouchableOpacity onPress={onPress}>
-      <Card variant="elevated" className="w-64">
+    <TouchableOpacity onPress={onPress} activeOpacity={0.9}>
+      <GlassCard padding="md" highlighted={bin.fillLevel >= 90}>
         <View className="flex-row items-start justify-between mb-3">
-          <View className="flex-row items-center">
-            <Trash2 size={20} color="#10B981" />
-            <Text className="ml-2 font-semibold text-secondary-900 text-base">
-              Tempat Sampah Pintar
+          <View className="flex-row items-center flex-1 pr-2">
+            <Trash2 size={20} color={color} />
+            <Text className="ml-2 font-semibold text-white text-base flex-1" numberOfLines={1}>
+              {bin.name || 'Tong Pintar'}
             </Text>
           </View>
-          <View
-            className={`${getStatusColor(
-              bin.fillLevel
-            )} px-3 py-1 rounded-full`}
-          >
-            <Text className="text-white text-xs font-bold">
-              {getStatusText(bin.fillLevel)}
-            </Text>
-          </View>
+          <StatusBadge label={getBinStatusLabel(bin.fillLevel)} variant={variant} />
         </View>
 
         <View className="flex-row items-start mb-2">
-          <MapPin size={16} color="#6B7280" />
-          <Text className="ml-2 text-secondary-600 text-sm flex-1 font-medium">
+          <MapPin size={14} color="#9CA3AF" />
+          <Text className="ml-2 text-secondary-400 text-sm flex-1">
             {bin.location?.address || bin.address}
           </Text>
         </View>
 
-        <View className="mt-3">
+        <View className="mt-2">
           <View className="flex-row justify-between mb-2">
-            <Text className="text-secondary-600 text-sm">Level Isi</Text>
-            <Text className="text-secondary-900 font-semibold text-sm">
-              {Math.round(bin.fillLevel)}% dari {bin.capacity || 120}L
+            <Text className="text-secondary-400 text-sm">Level isi</Text>
+            <Text className="text-white font-semibold text-sm">
+              {formatFillLevel(bin.fillLevel)} · {bin.capacity || 120}L
             </Text>
           </View>
-          <View className="w-full bg-secondary-200 rounded-full h-2 mb-3">
+          <View className="w-full bg-forest-surface rounded-full h-2 mb-3 overflow-hidden">
             <View
-              className={`${getStatusColor(bin.fillLevel)} h-2 rounded-full`}
-              style={{ width: `${bin.fillLevel}%` }}
+              className="h-2 rounded-full"
+              style={{
+                width: `${Math.min(100, bin.fillLevel)}%`,
+                backgroundColor: color,
+              }}
             />
           </View>
-          
-          {/* Additional Info */}
+
           <View className="flex-row justify-between">
-            <Text className="text-secondary-500 text-xs">Baterai: {bin.batteryLevel || 85}%</Text>
-            <Text className="text-secondary-500 text-xs">Suhu: {bin.temperature || 30}°C</Text>
+            <Text className="text-secondary-500 text-xs">
+              Baterai: {bin.batteryLevel ?? '—'}%
+            </Text>
+            <Text className="text-secondary-500 text-xs">
+              Suhu: {bin.temperature ?? '—'}°C
+            </Text>
           </View>
-          
-          <Text className="text-xs text-secondary-400 mt-2">
-            Update: {bin.lastUpdated ? new Date(bin.lastUpdated).toLocaleString('id-ID') : 'Baru saja'}
-          </Text>
+
+          {bin.lastUpdated ? (
+            <Text className="text-xs text-secondary-600 mt-2">
+              Update: {new Date(bin.lastUpdated).toLocaleString('id-ID')}
+            </Text>
+          ) : null}
         </View>
 
         {bin.fillLevel >= 90 && (
-          <View className="flex-row items-center mt-3 bg-red-50 p-2 rounded-lg">
-            <AlertTriangle size={16} color="#EF4444" />
-            <Text className="ml-2 text-danger text-xs font-medium">
-              Requires immediate attention
+          <View className="flex-row items-center mt-3 bg-red-500/15 p-2 rounded-lg border border-red-500/30">
+            <AlertTriangle size={14} color="#F87171" />
+            <Text className="ml-2 text-red-300 text-xs font-medium">
+              Perlu pengangkutan segera
             </Text>
           </View>
         )}
-      </Card>
+      </GlassCard>
     </TouchableOpacity>
   );
 };

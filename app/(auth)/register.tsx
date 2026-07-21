@@ -1,6 +1,4 @@
 import React, { useState } from 'react';
-import { useLanguageStore } from '@/stores/languageStore';
-import { LANGUAGE_STRINGS } from '@/constants/languageStrings';
 import {
   View,
   Text,
@@ -8,89 +6,130 @@ import {
   KeyboardAvoidingView,
   Platform,
   TouchableOpacity,
+  TextInput,
+  Alert,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Mail, Lock, User as UserIcon, Trash2 } from 'lucide-react-native';
-import { Button, Input } from '@/components';
+import {
+  Mail,
+  Lock,
+  User as UserIcon,
+  Truck,
+  Leaf,
+} from 'lucide-react-native';
+import { Button, GlassCard, StatusBadge } from '@/components';
 import { useAuthStore } from '@/stores/authStore';
 import { UserRole } from '@/types';
 
 export default function RegisterScreen() {
-  const lang = useLanguageStore((s) => s.language) || 'en';
-  const STR = LANGUAGE_STRINGS[lang] || LANGUAGE_STRINGS['en'];
   const router = useRouter();
   const register = useAuthStore((state) => state.register);
+  const logout = useAuthStore((state) => state.logout);
+  const authError = useAuthStore((state) => state.error);
+  const clearError = useAuthStore((state) => state.clearError);
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
   const [selectedRole, setSelectedRole] = useState<UserRole>('user');
   const [isLoading, setIsLoading] = useState(false);
   const [errors, setErrors] = useState({
     name: '',
     email: '',
     password: '',
-    confirmPassword: '',
   });
 
   const validateForm = () => {
     let valid = true;
-    const newErrors = { name: '', email: '', password: '', confirmPassword: '' };
+    const next = { name: '', email: '', password: '' };
 
     if (!name.trim()) {
-      newErrors.name = 'Nama harus diisi';
+      next.name = 'Nama lengkap harus diisi';
       valid = false;
     }
-
     if (!email.trim()) {
-      newErrors.email = 'Email harus diisi';
+      next.email = 'Email harus diisi';
       valid = false;
     } else if (!/\S+@\S+\.\S+/.test(email)) {
-      newErrors.email = 'Format email tidak valid';
+      next.email = 'Format email tidak valid';
       valid = false;
     }
-
     if (!password.trim()) {
-      newErrors.password = 'Password harus diisi';
+      next.password = 'Password harus diisi';
       valid = false;
     } else if (password.length < 6) {
-      newErrors.password = 'Password minimal 6 karakter';
+      next.password = 'Password minimal 6 karakter';
       valid = false;
     }
 
-    if (password !== confirmPassword) {
-      newErrors.confirmPassword = 'Password tidak cocok';
-      valid = false;
-    }
-
-    setErrors(newErrors);
+    setErrors(next);
     return valid;
   };
 
   const handleRegister = async () => {
+    clearError();
     if (!validateForm()) return;
+    if (selectedRole !== 'user' && selectedRole !== 'collector') {
+      Alert.alert('Role', 'Pilih Warga atau Petugas');
+      return;
+    }
 
     setIsLoading(true);
     try {
-      await register(name, email, password, selectedRole);
-      
-      // Navigate based on role
-      if (selectedRole === 'collector') {
-        router.replace('/(tabs-collector)/dashboard');
-      } else {
-        router.replace('/(tabs-user)/home');
-      }
+      await register(name.trim(), email.trim(), password, selectedRole);
+      // Spec: after signup, go to login (fresh session via login screen)
+      await logout();
+      Alert.alert(
+        'Registrasi berhasil',
+        'Akun dibuat. Silakan masuk dengan email dan password Anda.',
+        [{ text: 'OK', onPress: () => router.replace('/(auth)/login') }]
+      );
+      router.replace('/(auth)/login');
     } catch (error) {
-      console.error('Registration error:', error);
+      const message =
+        error instanceof Error ? error.message : 'Registrasi gagal';
+      if (message.toLowerCase().includes('konfirmasi')) {
+        Alert.alert('Konfirmasi Email', message, [
+          { text: 'OK', onPress: () => router.replace('/(auth)/login') },
+        ]);
+      }
+      // Other errors shown via authError / StatusBadge
     } finally {
       setIsLoading(false);
     }
   };
 
+  const Field = ({
+    label,
+    error,
+    icon,
+    ...inputProps
+  }: {
+    label: string;
+    error?: string;
+    icon: React.ReactNode;
+  } & React.ComponentProps<typeof TextInput>) => (
+    <View className="mb-3">
+      <Text className="text-secondary-300 text-sm font-medium mb-2">{label}</Text>
+      <View
+        className={`flex-row items-center rounded-xl px-4 py-3 border bg-forest-surface ${
+          error ? 'border-danger' : 'border-forest-border'
+        }`}
+      >
+        {icon}
+        <TextInput
+          className="flex-1 ml-3 text-white text-base"
+          placeholderTextColor="#6B7280"
+          {...inputProps}
+        />
+      </View>
+      {!!error && <Text className="text-danger text-xs mt-1 ml-1">{error}</Text>}
+    </View>
+  );
+
   return (
-    <SafeAreaView className="flex-1 bg-primary">
+    <SafeAreaView className="flex-1 bg-forest-bg">
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         className="flex-1"
@@ -98,189 +137,133 @@ export default function RegisterScreen() {
         <ScrollView
           contentContainerStyle={{ flexGrow: 1 }}
           keyboardShouldPersistTaps="handled"
+          className="px-5"
         >
-          {/* Header Section */}
-          <View className="items-center pt-12 pb-8">
-            <View className="bg-white rounded-full p-6 mb-4">
-              <Trash2 size={48} color="#10B981" />
+          <View className="items-center pt-10 pb-6">
+            <View className="w-16 h-16 rounded-full items-center justify-center mb-4 bg-mint-subtle border border-mint/30">
+              <Leaf size={28} color="#34D399" />
             </View>
-            <Text className="text-white text-4xl font-bold mb-2">BinGo!</Text>
-            <Text className="text-white/80 text-base">
-              Smart Waste Management
-            </Text>
-            <Text className="text-white/60 text-xs mt-2">
-              Created by Haikal Syarif
+            <Text className="text-white text-3xl font-bold">Buat Akun</Text>
+            <Text className="text-secondary-400 text-sm mt-2 text-center">
+              Bergabung dengan ekosistem BinGo! Palembang
             </Text>
           </View>
 
-          {/* Form Section */}
-          <View className="flex-1 bg-white rounded-t-3xl px-6 pt-8">
-            <Text className="text-secondary-900 text-2xl font-bold mb-2">
-              {STR.register}
+          <GlassCard padding="lg" className="mb-8">
+            <Text className="text-secondary-300 text-xs font-semibold uppercase tracking-widest mb-3">
+              Daftar sebagai
             </Text>
-            <Text className="text-secondary-600 text-base mb-6">
-              {lang === 'id' ? 'Daftar untuk memulai' : lang === 'ja' ? '始めるには登録してください' : 'Register to get started'}
-            </Text>
-
-            {/* Role Selection */}
-
-                    <TouchableOpacity
-                      className={`flex-1 py-4 px-4 rounded-xl border-2 ${
-                        selectedRole === 'admin'
-                          ? 'bg-primary-50 border-primary'
-                          : 'bg-white border-secondary-200'
-                      }`}
-                      onPress={() => setSelectedRole('admin')}
-                    >
-                      <View className="items-center">
-                        <UserIcon
-                          size={24}
-                          color={selectedRole === 'admin' ? '#10B981' : '#6B7280'}
-                        />
-                        <Text
-                          className={`mt-2 font-semibold ${
-                            selectedRole === 'admin'
-                              ? 'text-primary'
-                              : 'text-secondary-600'
-                          }`}
-                        >
-                          {lang === 'id' ? 'Admin' : lang === 'ja' ? '管理者' : 'Admin'}
-                        </Text>
-                      </View>
-                    </TouchableOpacity>
-            <View className="mb-6">
-              <Text className="text-secondary-700 font-medium mb-3 text-sm">
-                {lang === 'id' ? 'Saya adalah' : lang === 'ja' ? '私は' : 'I am'}
-              </Text>
-              <View className="flex-row gap-3">
-                <TouchableOpacity
-                  className={`flex-1 py-4 px-4 rounded-xl border-2 ${
-                    selectedRole === 'user'
-                      ? 'bg-primary-50 border-primary'
-                      : 'bg-white border-secondary-200'
+            <View className="flex-row gap-3 mb-5">
+              <TouchableOpacity
+                className={`flex-1 py-4 rounded-xl border items-center ${
+                  selectedRole === 'user'
+                    ? 'bg-mint-subtle border-mint'
+                    : 'bg-forest-surface/60 border-forest-border'
+                }`}
+                onPress={() => setSelectedRole('user')}
+                activeOpacity={0.85}
+              >
+                <UserIcon
+                  size={22}
+                  color={selectedRole === 'user' ? '#34D399' : '#9CA3AF'}
+                />
+                <Text
+                  className={`mt-2 font-semibold text-sm ${
+                    selectedRole === 'user' ? 'text-mint-bright' : 'text-secondary-400'
                   }`}
-                  onPress={() => setSelectedRole('user')}
                 >
-                  <View className="items-center">
-                    <UserIcon
-                      size={24}
-                      color={selectedRole === 'user' ? '#10B981' : '#6B7280'}
-                    />
-                    <Text
-                      className={`mt-2 font-semibold ${
-                        selectedRole === 'user'
-                          ? 'text-primary'
-                          : 'text-secondary-600'
-                      }`}
-                    >
-                      {lang === 'id' ? 'Warga' : lang === 'ja' ? '市民' : 'User'}
-                    </Text>
-                  </View>
-                </TouchableOpacity>
+                  Warga
+                </Text>
+              </TouchableOpacity>
 
-                <TouchableOpacity
-                  className={`flex-1 py-4 px-4 rounded-xl border-2 ${
+              <TouchableOpacity
+                className={`flex-1 py-4 rounded-xl border items-center ${
+                  selectedRole === 'collector'
+                    ? 'bg-mint-subtle border-mint'
+                    : 'bg-forest-surface/60 border-forest-border'
+                }`}
+                onPress={() => setSelectedRole('collector')}
+                activeOpacity={0.85}
+              >
+                <Truck
+                  size={22}
+                  color={selectedRole === 'collector' ? '#34D399' : '#9CA3AF'}
+                />
+                <Text
+                  className={`mt-2 font-semibold text-sm ${
                     selectedRole === 'collector'
-                      ? 'bg-primary-50 border-primary'
-                      : 'bg-white border-secondary-200'
+                      ? 'text-mint-bright'
+                      : 'text-secondary-400'
                   }`}
-                  onPress={() => setSelectedRole('collector')}
                 >
-                  <View className="items-center">
-                    <Trash2
-                      size={24}
-                      color={selectedRole === 'collector' ? '#10B981' : '#6B7280'}
-                    />
-                    <Text
-                      className={`mt-2 font-semibold ${
-                        selectedRole === 'collector'
-                          ? 'text-primary'
-                          : 'text-secondary-600'
-                      }`}
-                    >
-                      {lang === 'id' ? 'Petugas' : lang === 'ja' ? '収集員' : 'Collector'}
-                    </Text>
-                  </View>
-                </TouchableOpacity>
-              </View>
-            </View>
-
-            {/* Name Input */}
-            <Input
-              label={lang === 'id' ? 'Nama Lengkap' : lang === 'ja' ? '氏名' : 'Full Name'}
-              placeholder={lang === 'id' ? 'Masukkan nama Anda' : lang === 'ja' ? '氏名を入力' : 'Enter your name'}
-              value={name}
-              onChangeText={(text) => {
-                setName(text);
-                setErrors((prev) => ({ ...prev, name: '' }));
-              }}
-              error={errors.name}
-              leftIcon={<UserIcon size={20} color="#6B7280" />}
-            />
-
-            {/* Email Input */}
-            <Input
-              label={STR.email}
-              placeholder={lang === 'id' ? 'Masukkan email Anda' : lang === 'ja' ? 'メールアドレスを入力' : 'Enter your email'}
-              value={email}
-              onChangeText={(text) => {
-                setEmail(text);
-                setErrors((prev) => ({ ...prev, email: '' }));
-              }}
-              error={errors.email}
-              keyboardType="email-address"
-              autoCapitalize="none"
-              leftIcon={<Mail size={20} color="#6B7280" />}
-            />
-
-            {/* Password Input */}
-            <Input
-              label={STR.password}
-              placeholder={lang === 'id' ? 'Masukkan password Anda' : lang === 'ja' ? 'パスワードを入力' : 'Enter your password'}
-              value={password}
-              onChangeText={(text) => {
-                setPassword(text);
-                setErrors((prev) => ({ ...prev, password: '' }));
-              }}
-              error={errors.password}
-              secureTextEntry
-              leftIcon={<Lock size={20} color="#6B7280" />}
-            />
-
-            {/* Confirm Password Input */}
-            <Input
-              label={lang === 'id' ? 'Konfirmasi Password' : lang === 'ja' ? 'パスワード確認' : 'Confirm Password'}
-              placeholder={lang === 'id' ? 'Masukkan ulang password Anda' : lang === 'ja' ? 'もう一度パスワードを入力' : 'Re-enter your password'}
-              value={confirmPassword}
-              onChangeText={(text) => {
-                setConfirmPassword(text);
-                setErrors((prev) => ({ ...prev, confirmPassword: '' }));
-              }}
-              error={errors.confirmPassword}
-              secureTextEntry
-              leftIcon={<Lock size={20} color="#6B7280" />}
-            />
-
-            {/* Register Button */}
-            <Button
-              title={lang === 'id' ? 'Daftar Sekarang' : lang === 'ja' ? '今すぐ登録' : 'Register Now'}
-              onPress={handleRegister}
-              isLoading={isLoading}
-              className="mb-4"
-            />
-
-            {/* Login Link */}
-            <View className="flex-row justify-center items-center mb-8">
-              <Text className="text-secondary-600 text-sm">
-                {lang === 'id' ? 'Sudah punya akun?' : lang === 'ja' ? 'すでにアカウントをお持ちですか？' : 'Already have an account?'}{' '}
-              </Text>
-              <TouchableOpacity onPress={() => router.push('/(auth)/login')}>
-                <Text className="text-primary font-semibold text-sm">
-                  {STR.login}
+                  Petugas
                 </Text>
               </TouchableOpacity>
             </View>
-          </View>
+
+            <Field
+              label="Nama Lengkap"
+              error={errors.name}
+              icon={<UserIcon size={18} color="#9CA3AF" />}
+              placeholder="Nama Anda"
+              value={name}
+              onChangeText={(t) => {
+                setName(t);
+                setErrors((p) => ({ ...p, name: '' }));
+                clearError();
+              }}
+            />
+
+            <Field
+              label="Email"
+              error={errors.email}
+              icon={<Mail size={18} color="#9CA3AF" />}
+              placeholder="nama@email.com"
+              value={email}
+              autoCapitalize="none"
+              keyboardType="email-address"
+              onChangeText={(t) => {
+                setEmail(t);
+                setErrors((p) => ({ ...p, email: '' }));
+                clearError();
+              }}
+            />
+
+            <Field
+              label="Password"
+              error={errors.password}
+              icon={<Lock size={18} color="#9CA3AF" />}
+              placeholder="Minimal 6 karakter"
+              value={password}
+              secureTextEntry
+              onChangeText={(t) => {
+                setPassword(t);
+                setErrors((p) => ({ ...p, password: '' }));
+                clearError();
+              }}
+            />
+
+            {!!authError && (
+              <View className="mb-4">
+                <StatusBadge label="Error" variant="critical" className="mb-2" />
+                <Text className="text-red-300 text-sm">{authError}</Text>
+              </View>
+            )}
+
+            <Button
+              title="Daftar"
+              onPress={handleRegister}
+              isLoading={isLoading}
+              className="mb-4 bg-mint"
+            />
+
+            <View className="flex-row justify-center items-center">
+              <Text className="text-secondary-400 text-sm">Sudah punya akun? </Text>
+              <TouchableOpacity onPress={() => router.replace('/(auth)/login')}>
+                <Text className="text-mint-bright font-semibold text-sm">Masuk</Text>
+              </TouchableOpacity>
+            </View>
+          </GlassCard>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>

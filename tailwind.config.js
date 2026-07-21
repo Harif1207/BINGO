@@ -9,6 +9,19 @@ module.exports = {
   theme: {
     extend: {
       colors: {
+        // Eco-Professional Design System (Dark Forest)
+        forest: {
+          bg: '#001a0e',
+          surface: '#072e1c',
+          card: '#0e3d27',
+          border: '#185235',
+        },
+        mint: {
+          DEFAULT: '#10B981',
+          bright: '#34D399',
+          subtle: 'rgba(16, 185, 129, 0.15)',
+        },
+        // Legacy aliases (kept for gradual migration)
         primary: {
           DEFAULT: '#10B981',
           50: '#D1FAE5',
@@ -23,7 +36,7 @@ module.exports = {
           900: '#022C22',
         },
         secondary: {
-          DEFAULT: '#6B7280',
+          DEFAULT: '#9CA3AF',
           50: '#F9FAFB',
           100: '#F3F4F6',
           200: '#E5E7EB',
@@ -42,4 +55,4 @@ module.exports = {
     },
   },
   plugins: [],
-}
+};

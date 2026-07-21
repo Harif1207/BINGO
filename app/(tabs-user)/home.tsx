@@ -1,235 +1,300 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   View,
   Text,
   ScrollView,
   TouchableOpacity,
+  ActivityIndicator,
+  RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import * as Location from 'expo-location';
-import { triggerLightImpact } from '@/utils/hapticsSafe';
 import {
   Plus,
-  TrendingUp,
-  Award,
   Bell,
-  Bot,
+  MapPin,
+  AlertTriangle,
+  Trash2,
+  Radio,
 } from 'lucide-react-native';
-import { Card, MultiUserFAB, UserSwitcher } from '@/components';
-import AIChatModal from '@/components/AIChatModal';
+import { GlassCard, StatusBadge, Button } from '@/components';
 import { useAuthStore } from '@/stores/authStore';
-import { useTaskStore } from '@/stores/taskStore';
-import { useMultiUser } from '@/utils/useMultiUser';
+import { useBinStore, calculateDistance } from '@/stores/binStore';
+import {
+  formatFillLevel,
+  getBinMarkerColor,
+  getBinStatusLabel,
+} from '@/utils/binHelpers';
 import RequestPickupModal from './RequestPickupModal';
 
-import { useLanguageStore } from '@/stores/languageStore';
-import { LANGUAGE_STRINGS } from '@/constants/languageStrings';
-
 export default function UserHomeScreen() {
-  const lang = useLanguageStore((s) => s.language) || 'en';
-  const STR = LANGUAGE_STRINGS[lang] || LANGUAGE_STRINGS['en'];
   const router = useRouter();
   const user = useAuthStore((state) => state.user);
-  const pickupRequests = useTaskStore((state) => state.pickupRequests);
-  const { showUserSwitcher, openUserSwitcher, closeUserSwitcher } = useMultiUser();
+
+  const bins = useBinStore((s) => s.bins);
+  const isLoading = useBinStore((s) => s.isLoading);
+  const error = useBinStore((s) => s.error);
+  const isSubscribed = useBinStore((s) => s.isSubscribed);
+  const fetchBins = useBinStore((s) => s.fetchBins);
+  const subscribeToBins = useBinStore((s) => s.subscribeToBins);
+  const getTopCriticalOrNearby = useBinStore((s) => s.getTopCriticalOrNearby);
+  const getCriticalBins = useBinStore((s) => s.getCriticalBins);
 
   const [location, setLocation] = useState<Location.LocationObject | null>(null);
   const [showPickupModal, setShowPickupModal] = useState(false);
-  const [showAIChat, setShowAIChat] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
-    getLocation();
-  }, []);
+    fetchBins();
+    subscribeToBins();
+    requestLocation();
+    // Keep Realtime channel alive across tab switches (unsubscribe only on app exit)
+  }, [fetchBins, subscribeToBins]);
 
-  const getLocation = async () => {
+  const requestLocation = async () => {
     try {
       const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== 'granted') {
-        // Silent fail - location not critical for home screen
-        return;
-      }
-
-      const location = await Location.getCurrentPositionAsync({
+      if (status !== 'granted') return;
+      const loc = await Location.getCurrentPositionAsync({
         accuracy: Location.Accuracy.Balanced,
       });
-      setLocation(location);
-    } catch (error) {
-      // Silent fail - location is optional for home screen
-      // Error logged but doesn't affect user experience
+      setLocation(loc);
+    } catch {
+      // Location optional for home metrics
     }
   };
 
-  const pendingRequests = pickupRequests.filter(
-    (req) => req.status === 'pending' || req.status === 'assigned'
-  );
+  const onRefresh = async () => {
+    setRefreshing(true);
+    await fetchBins();
+    setRefreshing(false);
+  };
 
-  const completedRequests = pickupRequests.filter(
-    (req) => req.status === 'completed'
-  );
+  const userLoc = location
+    ? {
+        latitude: location.coords.latitude,
+        longitude: location.coords.longitude,
+      }
+    : null;
 
-  const totalWasteCollected = completedRequests.reduce(
-    (sum, req) => sum + req.estimatedWeight,
-    0
+  const criticalCount = getCriticalBins().length;
+  const topBins = useMemo(
+    () => getTopCriticalOrNearby(userLoc, 3),
+    [bins, userLoc, getTopCriticalOrNearby]
   );
 
   return (
-    <SafeAreaView className="flex-1 bg-secondary-50">
-      <ScrollView className="flex-1">
+    <SafeAreaView className="flex-1 bg-forest-bg">
+      <ScrollView
+        className="flex-1"
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor="#10B981"
+          />
+        }
+      >
         {/* Header */}
-        <View className="bg-primary px-6 py-8 rounded-b-3xl">
-          <View className="flex-row items-center justify-between mb-4">
-            <View>
-              <Text className="text-white/80 text-sm">Selamat datang kembali,</Text>
-              <Text className="text-white text-2xl font-bold">
+        <View className="px-5 pt-4 pb-6">
+          <View className="flex-row items-center justify-between mb-6">
+            <View className="flex-1 pr-3">
+              <Text className="text-secondary-400 text-sm">Selamat datang,</Text>
+              <Text className="text-white text-2xl font-bold" numberOfLines={1}>
                 {user?.name || 'Warga'}
               </Text>
             </View>
-            <TouchableOpacity
-              className="bg-white/20 p-3 rounded-full"
-              onPress={() => {
-                Alert.alert(
-                  STR.success,
-                  lang === 'id'
-                    ? 'Belum ada notifikasi.'
-                    : lang === 'ja'
-                    ? '通知はまだありません。'
-                    : 'No notifications yet.'
-                );
-              }}
+            <View className="flex-row items-center gap-2">
+              <View
+                className={`flex-row items-center px-2.5 py-1 rounded-full border ${
+                  isSubscribed
+                    ? 'bg-mint-subtle border-mint/40'
+                    : 'bg-white/5 border-white/10'
+                }`}
+              >
+                <Radio
+                  size={12}
+                  color={isSubscribed ? '#34D399' : '#6B7280'}
+                />
+                <Text
+                  className={`ml-1 text-[10px] font-semibold uppercase ${
+                    isSubscribed ? 'text-mint-bright' : 'text-secondary-500'
+                  }`}
+                >
+                  {isSubscribed ? 'Live' : 'Offline'}
+                </Text>
+              </View>
+              <TouchableOpacity className="bg-forest-card p-3 rounded-full border border-forest-border">
+                <Bell size={20} color="#9CA3AF" />
+              </TouchableOpacity>
+            </View>
+          </View>
+
+          {/* Metrics */}
+          <View className="flex-row gap-3">
+            <GlassCard className="flex-1" padding="md">
+              <Text className="text-secondary-400 text-xs mb-1">Total Tong</Text>
+              <Text className="text-white text-3xl font-bold">{bins.length}</Text>
+            </GlassCard>
+            <GlassCard
+              className="flex-1"
+              padding="md"
+              highlighted={criticalCount > 0}
             >
-              <Bell size={24} color="white" />
+              <Text className="text-secondary-400 text-xs mb-1">Kritis (≥90%)</Text>
+              <Text
+                className={`text-3xl font-bold ${
+                  criticalCount > 0 ? 'text-red-400' : 'text-mint-bright'
+                }`}
+              >
+                {criticalCount}
+              </Text>
+            </GlassCard>
+          </View>
+        </View>
+
+        <View className="px-5 pb-10">
+          {error ? (
+            <GlassCard className="mb-4 border-red-500/40" padding="md">
+              <Text className="text-red-300 text-sm mb-3">{error}</Text>
+              <Button title="Coba lagi" onPress={fetchBins} size="sm" />
+            </GlassCard>
+          ) : null}
+
+          {/* CTA Pickup */}
+          <TouchableOpacity
+            onPress={() => setShowPickupModal(true)}
+            activeOpacity={0.85}
+            className="mb-6"
+          >
+            <GlassCard highlighted padding="md">
+              <View className="flex-row items-center justify-between">
+                <View className="flex-1 pr-3">
+                  <Text className="text-mint-bright text-lg font-bold mb-1">
+                    Request Pickup
+                  </Text>
+                  <Text className="text-secondary-400 text-sm">
+                    Jadwalkan penjemputan sampah di lokasi Anda
+                  </Text>
+                </View>
+                <View className="bg-mint/20 p-3 rounded-full">
+                  <Plus size={22} color="#34D399" />
+                </View>
+              </View>
+            </GlassCard>
+          </TouchableOpacity>
+
+          {/* Live bin list */}
+          <View className="flex-row items-center justify-between mb-3">
+            <Text className="text-white text-lg font-semibold">
+              Tong prioritas
+            </Text>
+            <TouchableOpacity onPress={() => router.push('/(tabs-user)/map')}>
+              <Text className="text-mint text-sm font-medium">Lihat peta →</Text>
             </TouchableOpacity>
           </View>
 
-          {/* Quick Stats */}
-          <View className="flex-row gap-3">
-            <Card variant="elevated" className="flex-1 bg-white/10 border-white/20">
-              <Text className="text-white/80 text-xs mb-1">Permintaan Aktif</Text>
-              <Text className="text-white text-2xl font-bold">
-                {pendingRequests.length}
+          {isLoading && bins.length === 0 ? (
+            <GlassCard padding="lg" className="items-center">
+              <ActivityIndicator color="#10B981" />
+              <Text className="text-secondary-400 text-sm mt-3">
+                Memuat data IoT...
               </Text>
-            </Card>
-            <Card variant="elevated" className="flex-1 bg-white/10 border-white/20">
-              <Text className="text-white/80 text-xs mb-1">Sampah Terkumpul</Text>
-              <Text className="text-white text-2xl font-bold">
-                {totalWasteCollected}kg
+            </GlassCard>
+          ) : topBins.length === 0 ? (
+            <GlassCard padding="md">
+              <Text className="text-secondary-400 text-sm text-center">
+                Belum ada data tong. Pastikan seed SQL sudah dijalankan di Supabase.
               </Text>
-            </Card>
-          </View>
+            </GlassCard>
+          ) : (
+            topBins.map((bin) => {
+              const dist =
+                userLoc != null
+                  ? calculateDistance(userLoc, bin.location)
+                  : null;
+              const color = getBinMarkerColor(bin.fillLevel);
 
-          {/* BingoPoints */}
-          <View className="mt-4">
-            <Card variant="elevated" className="bg-yellow-400 border-yellow-500">
-              <View className="flex-row items-center justify-between">
-                <View className="flex-1">
-                  <Text className="text-yellow-900 text-xs mb-1 font-semibold">
-                    🎮 BingoPoints
-                  </Text>
-                  <Text className="text-yellow-900 text-3xl font-bold">
-                    {user?.bingoPoints || 0}
-                  </Text>
-                </View>
-                <View className="bg-yellow-500 p-3 rounded-full">
-                  <Award size={32} color="#78350F" />
-                </View>
-              </View>
-              <Text className="text-yellow-800 text-xs mt-2">
-                Dapatkan poin setiap kali request pickup selesai!
-              </Text>
-            </Card>
-          </View>
-        </View>
+              return (
+                <GlassCard key={bin.id} className="mb-3" padding="md">
+                  <View className="flex-row items-start justify-between mb-2">
+                    <View className="flex-row items-center flex-1 pr-2">
+                      <View
+                        className="w-10 h-10 rounded-full items-center justify-center mr-3"
+                        style={{ backgroundColor: `${color}22` }}
+                      >
+                        <Trash2 size={18} color={color} />
+                      </View>
+                      <View className="flex-1">
+                        <Text className="text-white font-semibold" numberOfLines={1}>
+                          {bin.name || bin.address || bin.id}
+                        </Text>
+                        <View className="flex-row items-center mt-0.5">
+                          <MapPin size={12} color="#6B7280" />
+                          <Text
+                            className="text-secondary-500 text-xs ml-1 flex-1"
+                            numberOfLines={1}
+                          >
+                            {bin.address || bin.location.address}
+                          </Text>
+                        </View>
+                      </View>
+                    </View>
+                    <StatusBadge
+                      label={getBinStatusLabel(bin.fillLevel)}
+                      variant={
+                        bin.fillLevel >= 90
+                          ? 'critical'
+                          : bin.fillLevel >= 70
+                            ? 'warning'
+                            : 'success'
+                      }
+                    />
+                  </View>
 
-        {/* Main Content */}
-        <View className="px-6 py-6">
-          {/* Request Pickup Button */}
-          <TouchableOpacity
-            onPress={() => setShowPickupModal(true)}
-            className="mb-6"
-          >
-            <Card variant="elevated" className="bg-primary">
-              <View className="flex-row items-center justify-between">
-                <View className="flex-1">
-                  <Text className="text-white text-lg font-bold mb-1">
-                    {STR.requestPickup}
-                  </Text>
-                  <Text className="text-white/80 text-sm">
-                    {STR.schedulePickup}
-                  </Text>
-                </View>
-                <View className="bg-white/20 p-4 rounded-full">
-                  <Plus size={24} color="white" />
-                </View>
-              </View>
-            </Card>
-          </TouchableOpacity>
+                  <View className="flex-row items-center justify-between mb-2">
+                    <Text className="text-secondary-400 text-xs">
+                      Isi {formatFillLevel(bin.fillLevel)}
+                    </Text>
+                    {dist != null && (
+                      <Text className="text-secondary-500 text-xs">
+                        {dist < 1
+                          ? `${Math.round(dist * 1000)} m`
+                          : `${dist.toFixed(1)} km`}
+                      </Text>
+                    )}
+                  </View>
 
-          {/* Environmental Impact */}
-          <Card variant="elevated" className="bg-gradient-to-br from-green-50 to-emerald-50">
-            <View className="flex-row items-center mb-3">
-              <View className="bg-primary p-2 rounded-full">
-                <Award size={20} color="white" />
-              </View>
-              <Text className="ml-3 text-secondary-900 text-lg font-bold">
-                Dampak Anda
-              </Text>
-            </View>
-            <Text className="text-secondary-600 text-sm mb-4">
-              Anda telah membantu mengumpulkan {totalWasteCollected}kg sampah dan mencegah pencemaran lingkungan!
-            </Text>
-            <View className="flex-row items-center">
-              <TrendingUp size={16} color="#10B981" />
-              <Text className="ml-2 text-primary font-semibold text-sm">
-                +15% bulan ini
-              </Text>
-            </View>
-          </Card>
+                  <View className="h-2 rounded-full bg-forest-surface overflow-hidden">
+                    <View
+                      className="h-2 rounded-full"
+                      style={{
+                        width: `${Math.min(100, bin.fillLevel)}%`,
+                        backgroundColor: color,
+                      }}
+                    />
+                  </View>
+
+                  {bin.fillLevel >= 90 && (
+                    <View className="flex-row items-center mt-3">
+                      <AlertTriangle size={14} color="#F87171" />
+                      <Text className="text-red-400 text-xs ml-1.5">
+                        Perlu pengangkutan segera
+                      </Text>
+                    </View>
+                  )}
+                </GlassCard>
+              );
+            })
+          )}
         </View>
       </ScrollView>
 
-      {/* Request Pickup Modal */}
       <RequestPickupModal
         visible={showPickupModal}
         onClose={() => setShowPickupModal(false)}
         userLocation={location}
-      />
-
-      {/* AI Chat Modal */}
-      <AIChatModal
-        visible={showAIChat}
-        onClose={() => setShowAIChat(false)}
-      />
-
-      {/* AI Assistant FAB */}
-      <TouchableOpacity
-        onPress={() => {
-          triggerLightImpact();
-          setShowAIChat(true);
-        }}
-        className="absolute bottom-6 right-6 bg-emerald-600 rounded-full p-4 shadow-2xl"
-        style={{
-          elevation: 8,
-          shadowColor: '#000',
-          shadowOffset: { width: 0, height: 4 },
-          shadowOpacity: 0.3,
-          shadowRadius: 8,
-        }}
-        activeOpacity={0.8}
-      >
-        <Bot size={28} color="white" />
-      </TouchableOpacity>
-
-      {/* Multi User FAB */}
-      <MultiUserFAB 
-        onPress={openUserSwitcher} 
-        className="bottom-20" 
-      />
-
-      {/* User Switcher Modal */}
-      <UserSwitcher
-        visible={showUserSwitcher}
-        onClose={closeUserSwitcher}
       />
     </SafeAreaView>
   );

@@ -1,7 +1,18 @@
 -- Seed: 30 Tempat Sampah Pintar Palembang
--- Jalankan SETELAH migration 001_initial_schema.sql
+-- JANGAN jalankan file ini sendirian jika tabel belum ada.
+-- Lebih mudah: jalankan supabase/SETUP_ONCE.sql (schema + seed sekaligus).
+--
+-- Cek dulu apakah tabel ada:
 
-INSERT INTO smart_bins (id, name, address, latitude, longitude, type, fill_level, capacity, battery_level, temperature, status) VALUES
+DO $$
+BEGIN
+  IF to_regclass('public.smart_bins') IS NULL THEN
+    RAISE EXCEPTION
+      'Tabel public.smart_bins belum ada. Jalankan dulu SETUP_ONCE.sql atau migrations/001_initial_schema.sql';
+  END IF;
+END $$;
+
+INSERT INTO public.smart_bins (id, name, address, latitude, longitude, type, fill_level, capacity, battery_level, temperature, status) VALUES
   ('bin-001', 'Jembatan Ampera', 'Jl. Jend. Sudirman, Ilir Timur I', -2.9881, 104.7617, 'public', 45, 120, 92, 31.5, 'active'),
   ('bin-002', 'Benteng Kuto Besak', 'Jl. Jend. Sudirman, 19 Ilir', -2.9922, 104.7608, 'public', 72, 120, 88, 32.0, 'active'),
   ('bin-003', 'Museum Sultan Mahmud Badaruddin II', 'Jl. Sultan Mahmud Badaruddin, 19 Ilir', -2.9935, 104.7625, 'public', 38, 120, 95, 30.8, 'active'),

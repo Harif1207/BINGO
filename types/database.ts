@@ -131,6 +131,7 @@ export interface Database {
           status: 'new' | 'in-progress' | 'completed';
           created_at: string;
           completed_at: string | null;
+          proof_url: string | null;
         };
         Insert: {
           type: 'pickup-request' | 'smart-bin-alert';
@@ -142,10 +143,12 @@ export interface Database {
           description: string;
           priority?: 'low' | 'medium' | 'high';
           status?: 'new' | 'in-progress' | 'completed';
+          proof_url?: string | null;
         };
         Update: {
           status?: 'new' | 'in-progress' | 'completed';
           completed_at?: string | null;
+          proof_url?: string | null;
         };
       };
     };
