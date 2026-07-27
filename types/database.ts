@@ -14,7 +14,7 @@ export interface Database {
           id: string;
           name: string;
           email: string;
-          role: 'user' | 'collector';
+          role: 'user' | 'collector' | 'admin';
           phone: string | null;
           created_at: string;
           updated_at: string;
@@ -23,7 +23,7 @@ export interface Database {
           id: string;
           name: string;
           email: string;
-          role?: 'user' | 'collector';
+          role?: 'user' | 'collector' | 'admin';
           phone?: string | null;
           created_at?: string;
           updated_at?: string;
@@ -32,10 +32,11 @@ export interface Database {
           id?: string;
           name?: string;
           email?: string;
-          role?: 'user' | 'collector';
+          role?: 'user' | 'collector' | 'admin';
           phone?: string | null;
           updated_at?: string;
         };
+        Relationships: [];
       };
       smart_bins: {
         Row: {
@@ -78,6 +79,7 @@ export interface Database {
           last_emptied?: string | null;
           last_updated?: string;
         };
+        Relationships: [];
       };
       pickup_requests: {
         Row: {
@@ -116,6 +118,7 @@ export interface Database {
           collector_name?: string | null;
           completed_at?: string | null;
         };
+        Relationships: [];
       };
       tasks: {
         Row: {
@@ -150,7 +153,17 @@ export interface Database {
           completed_at?: string | null;
           proof_url?: string | null;
         };
+        Relationships: [];
       };
     };
+    Views: Record<string, never>;
+    Functions: Record<string, never>;
+    Enums: {
+      user_role: 'user' | 'collector' | 'admin';
+      task_type: 'pickup-request' | 'smart-bin-alert';
+      task_status: 'new' | 'in-progress' | 'completed';
+      priority_level: 'low' | 'medium' | 'high';
+    };
+    CompositeTypes: Record<string, never>;
   };
 }

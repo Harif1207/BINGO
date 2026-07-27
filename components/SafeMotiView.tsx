@@ -36,7 +36,7 @@ export const SafeMotiView: React.FC<ViewProps & {
       </MotiView>
     );
   } catch (error) {
-    console.log('⚠️ MotiView fallback to SimpleFallbackView:', error?.message);
+    console.log('⚠️ MotiView fallback to SimpleFallbackView:', error instanceof Error ? error.message : String(error));
     return (
       <SimpleFallbackView style={style} {...props}>
         {children}

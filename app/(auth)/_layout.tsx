@@ -7,10 +7,11 @@ export default function AuthLayout() {
       <Stack
         screenOptions={{
           headerShown: false,
-          contentStyle: { backgroundColor: '#001a0e', flex: 1 },
+          contentStyle: { backgroundColor: '#001f11', flex: 1 },
           animation: 'none',
         }}
       >
+        <Stack.Screen name="onboarding" />
         <Stack.Screen name="login" />
         <Stack.Screen name="register" />
       </Stack>
@@ -23,6 +24,6 @@ const styles = StyleSheet.create({
     flex: 1,
     width: '100%',
     height: '100%',
-    backgroundColor: '#001a0e',
+    backgroundColor: '#001f11',
   },
 });

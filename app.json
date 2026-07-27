@@ -4,25 +4,32 @@
     "slug": "bingo-app",
     "version": "1.0.0",
     "orientation": "portrait",
-    "userInterfaceStyle": "light",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
     "splash": {
+      "image": "./assets/splash.png",
       "resizeMode": "contain",
-      "backgroundColor": "#10B981"
+      "backgroundColor": "#001f11"
     },
     "assetBundlePatterns": [
       "**/*"
     ],
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.bingo.app",
+      "bundleIdentifier": "id.uigm.bingo",
       "infoPlist": {
         "NSFaceIDUsageDescription": "BinGo! menggunakan Face ID untuk login cepat dan aman.",
         "NSCameraUsageDescription": "BinGo! memerlukan akses kamera untuk foto verifikasi sampah.",
-        "NSPhotoLibraryUsageDescription": "BinGo! memerlukan akses galeri untuk memilih foto sampah."
+        "NSPhotoLibraryUsageDescription": "BinGo! memerlukan akses galeri untuk memilih foto sampah.",
+        "NSLocationWhenInUseUsageDescription": "BinGo! memakai lokasi untuk menemukan tong pintar terdekat."
       }
     },
     "android": {
-      "package": "com.bingo.app",
+      "package": "id.uigm.bingo",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#001f11"
+      },
       "permissions": [
         "android.permission.USE_BIOMETRIC",
         "android.permission.USE_FINGERPRINT",
@@ -68,7 +75,7 @@
       [
         "expo-notifications",
         {
-          "color": "#10B981"
+          "color": "#2ECC71"
         }
       ]
     ],
@@ -79,9 +86,9 @@
     "extra": {
       "router": {},
       "eas": {
-        "projectId": "401b4cc4-ccd2-42c1-84a5-dd5dc6c7031a"
+        "projectId": "8d7f2e62-c9e9-46dc-90a4-19de8162c3ee"
       }
     },
-    "owner": "haikal_syarif"
+    "owner": "haikalkalief"
   }
 }

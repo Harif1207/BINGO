@@ -27,13 +27,8 @@ interface AuthState {
   activeSessions: UserSession[];
   currentSessionId: string | null;
 
-  login: (email: string, password: string, role: UserRole) => Promise<void>;
-  register: (
-    name: string,
-    email: string,
-    password: string,
-    role: UserRole
-  ) => Promise<void>;
+  login: (email: string, password: string) => Promise<void>;
+  register: (name: string, email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   checkSession: () => Promise<void>;
   loadUser: () => Promise<void>;
@@ -213,7 +208,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     await get().checkSession();
   },
 
-  login: async (email, password, role) => {
+  login: async (email, password) => {
     requireSupabase();
     set({ error: null, isLoading: true });
 
@@ -236,23 +231,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         throw new Error('Login gagal — sesi tidak dibuat');
       }
 
+      // Role comes from profiles (RBAC) — never from a login UI picker
       const profile = await resolveUser(data.user.id, {
         ...data.user.user_metadata,
         email: data.user.email,
       } as Record<string, unknown>);
-
-      // Enforce selected role matches account role (user | collector)
-      if (role === 'user' || role === 'collector') {
-        if (profile.role !== role && profile.role !== 'admin') {
-          await supabase.auth.signOut();
-          const message =
-            role === 'collector'
-              ? 'Akun ini bukan akun petugas'
-              : 'Akun ini bukan akun warga';
-          set({ error: message, isLoading: false, isAuthenticated: false, user: null });
-          throw new Error(message);
-        }
-      }
 
       const sessionId = data.session.access_token.slice(0, 16);
       set({
@@ -279,15 +262,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
   },
 
-  register: async (name, email, password, role) => {
+  register: async (name, email, password) => {
     requireSupabase();
     set({ error: null, isLoading: true });
 
     try {
-      const allowed: UserRole[] = ['user', 'collector'];
-      if (!allowed.includes(role)) {
-        throw new Error('Pilih role Warga atau Petugas');
-      }
+      // Public signup is always warga; petugas/admin are provisioned separately
+      const role: UserRole = 'user';
 
       const { data, error } = await supabase.auth.signUp({
         email: email.trim().toLowerCase(),

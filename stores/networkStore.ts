@@ -41,7 +41,7 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
       
       // Load persisted queue
       get().loadQueue().catch(err => {
-        console.log('[Network] ⚠️  Queue load error:', err?.message);
+        console.log('[Network] ⚠️  Queue load error:', err instanceof Error ? err.message : String(err));
       });
 
       // Listen to network changes
@@ -60,19 +60,19 @@ export const useNetworkStore = create<NetworkState>((set, get) => ({
             console.log('[Network] 📡 Back online! Starting auto-sync...');
             setTimeout(() => {
               get().syncQueue().catch(err => {
-                console.log('[Network] ⚠️  Sync error:', err?.message);
+                console.log('[Network] ⚠️  Sync error:', err instanceof Error ? err.message : String(err));
               });
             }, 1000);
           }
         } catch (error) {
-          console.log('[Network] ⚠️  Event handler error:', error?.message);
+          console.log('[Network] ⚠️  Event handler error:', error instanceof Error ? error.message : String(error));
         }
       });
 
       console.log('[Network] ✅ Network monitoring initialized');
       return unsubscribe;
     } catch (error) {
-      console.log('[Network] 🚨 Initialization error:', error?.message || error);
+      console.log('[Network] 🚨 Initialization error:', error instanceof Error ? error.message : String(error));
       // Return no-op function to prevent crashes
       return () => {};
     }

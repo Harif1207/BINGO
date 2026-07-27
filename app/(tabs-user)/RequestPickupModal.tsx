@@ -1,609 +1,382 @@
-import React, { useState, useEffect } from 'react';
-import { useRouter } from 'expo-router';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
   Modal,
-  ScrollView,
+  Pressable,
+  TextInput,
   TouchableOpacity,
-  Alert,
-  Image,
   KeyboardAvoidingView,
   Platform,
+  StyleSheet,
   ActivityIndicator,
 } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
-import * as ImagePicker from 'expo-image-picker';
-import * as Haptics from 'expo-haptics';
-import {
-  triggerLightImpact,
-  triggerMediumImpact,
-  triggerSuccessNotification,
-  triggerWarningNotification,
-} from '@/utils/hapticsSafe';
-import { X, Camera, MapPin, Weight, WifiOff, Trash2, CheckCircle } from 'lucide-react-native';
-import { Button, Input, Card } from '@/components';
-import { launchCameraAsync, launchImageLibraryAsync } from '@/utils/imagePickerHelpers';
+import * as Location from 'expo-location';
+import { X, Leaf, Recycle, AlertTriangle } from 'lucide-react-native';
 import { useAuthStore } from '@/stores/authStore';
-import { useNetworkStore } from '@/stores/networkStore';
 import { useTaskStore } from '@/stores/taskStore';
-import { WasteType, WasteCategory, PickupRequest } from '@/types';
-import { useLanguageStore } from '@/stores/languageStore';
-import { LANGUAGE_STRINGS } from '@/constants/languageStrings';
+import { PALEMBANG_CENTER } from '@/constants/palembangLocations';
+
+type DbWasteType = 'organic' | 'recyclable' | 'hazardous';
+
+const WASTE_OPTIONS: {
+  type: DbWasteType;
+  label: string;
+  Icon: typeof Leaf;
+  color: string;
+}[] = [
+  { type: 'organic', label: 'Organic', Icon: Leaf, color: '#2ECC71' },
+  { type: 'recyclable', label: 'Recyclable', Icon: Recycle, color: '#6bfe9c' },
+  { type: 'hazardous', label: 'Hazardous', Icon: AlertTriangle, color: '#ba1a1a' },
+];
 
 interface RequestPickupModalProps {
   visible: boolean;
   onClose?: () => void;
 }
 
-// Waste types with multiple categories
-// Complete waste types - 7 categories
-const wasteTypesLabels = {
-  en: [
-    { type: 'organic', label: 'Organic', icon: '🌱' },
-    { type: 'anorganic', label: 'Anorganic', icon: '🐜' },
-    { type: 'hazardous', label: 'B3', icon: '⚠️' },
-    { type: 'recyclable', label: 'Recycle', icon: '♻️' },
-    { type: 'textile', label: 'Textile', icon: '👕' },
-    { type: 'electronic', label: 'Electronics', icon: '📱' },
-    { type: 'general', label: 'General', icon: '🗑️' },
-  ],
-  id: [
-    { type: 'organic', label: 'Organik', icon: '🌱' },
-    { type: 'anorganic', label: 'Anorganik', icon: '🐜' },
-    { type: 'hazardous', label: 'B3', icon: '⚠️' },
-    { type: 'recyclable', label: 'Recycle', icon: '♻️' },
-    { type: 'textile', label: 'Tekstil', icon: '👕' },
-    { type: 'electronic', label: 'Elektronik', icon: '📱' },
-    { type: 'general', label: 'General', icon: '🗑️' },
-  ],
-  zh: [
-    { type: 'organic', label: '有机垃圾', icon: '🌱' },
-    { type: 'anorganic', label: '无机垃圾', icon: '🐜' },
-    { type: 'hazardous', label: 'B3', icon: '⚠️' },
-    { type: 'recyclable', label: '可回收', icon: '♻️' },
-    { type: 'textile', label: '纺织品', icon: '👕' },
-    { type: 'electronic', label: '电子垃圾', icon: '📱' },
-    { type: 'general', label: '一般垃圾', icon: '🗑️' },
-  ],
-};
-
+/**
+ * Thesis-aligned pickup form — Tinggi Volume Sampah (cm), not kg.
+ * Forest / obsidian Eco-Professional sheet.
+ */
 export default function RequestPickupModal({
   visible,
   onClose = () => {},
 }: RequestPickupModalProps) {
-  const router = useRouter();
-  const lang = useLanguageStore((s) => s.language);
-  const STR = LANGUAGE_STRINGS[lang];
-  const wasteTypes = wasteTypesLabels[lang];
-  const user = useAuthStore((state) => state.user);
-  const loadUser = useAuthStore((state) => state.loadUser);
-  const { isConnected, addToQueue } = useNetworkStore();
-  const addPickupRequest = useTaskStore((state) => state.addPickupRequest);
-  const addTask = useTaskStore((state) => state.addTask);
+  const user = useAuthStore((s) => s.user);
+  const createPickupRequest = useTaskStore((s) => s.createPickupRequest);
 
-  // State
-  const [selectedType, setSelectedType] = useState<WasteType>('organic');
-  const [weight, setWeight] = useState('');
+  const [wasteType, setWasteType] = useState<DbWasteType>('organic');
+  const [volumeHeightCm, setVolumeHeightCm] = useState('');
   const [address, setAddress] = useState('');
-  const [photoUri, setPhotoUri] = useState<string>();
-  const [isSearching, setIsSearching] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState(false);
 
   useEffect(() => {
-    if (!user) {
-      loadUser();
+    if (!visible) {
+      setWasteType('organic');
+      setVolumeHeightCm('');
+      setAddress('');
+      setError(null);
+      setSuccess(false);
+      setSubmitting(false);
     }
-  }, [visible, user, loadUser]);
-
-  const handleTakePhoto = async () => {
-    try {
-      await triggerLightImpact();
-      
-      console.log('📷 [Camera] Starting camera with helper...');
-      
-      // First check camera permission
-      const cameraPermission = await ImagePicker.getCameraPermissionsAsync();
-      console.log('📷 [Camera] Current camera permission:', cameraPermission.status);
-      
-      let finalCameraPermission = cameraPermission;
-      
-      if (cameraPermission.status !== 'granted') {
-        console.log('📷 [Camera] Requesting camera permission...');
-        finalCameraPermission = await ImagePicker.requestCameraPermissionsAsync();
-        console.log('📷 [Camera] Camera permission result:', finalCameraPermission.status);
-      }
-      
-      if (finalCameraPermission.status !== 'granted') {
-        Alert.alert(
-          'Izin Kamera Diperlukan',
-          'Aplikasi memerlukan akses kamera untuk mengambil foto sampah.',
-          [{ text: 'OK' }]
-        );
-        return;
-      }
-
-      const result = await launchCameraAsync();
-      
-      if (result && !result.canceled && result.assets && result.assets.length > 0) {
-        const imageUri = result.assets[0].uri;
-        if (imageUri) {
-          console.log('✅ [Camera] Photo captured successfully:', imageUri);
-          setPhotoUri(imageUri);
-          await triggerSuccessNotification();
-          Alert.alert(
-            'Berhasil! 📸',
-            'Foto berhasil diambil.',
-            [{ text: 'OK' }]
-          );
-        }
-      }
-    } catch (error: any) {
-      console.log('❌ [Camera] Error:', error.message);
-      Alert.alert(
-        'Error Kamera', 
-        'Gagal mengakses kamera. Silakan coba lagi.',
-        [{ text: 'OK' }]
-      );
-    }
-  };
-
-  const handlePickImage = async () => {
-    try {
-      await triggerLightImpact();
-      
-      console.log('�️ [Gallery] Starting gallery permission flow...');
-      
-      // First check current permission status
-      const currentPermission = await ImagePicker.getMediaLibraryPermissionsAsync();
-      console.log('🖼️ [Gallery] Current permission status:', currentPermission.status);
-      
-      let finalPermission = currentPermission;
-      
-      // If not granted, request permission
-      if (currentPermission.status !== 'granted') {
-        console.log('🖼️ [Gallery] Requesting media library permission...');
-        finalPermission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-        console.log('🖼️ [Gallery] Permission request result:', finalPermission.status);
-      }
-      
-      if (finalPermission.status !== 'granted') {
-        console.log('❌ [Gallery] Permission denied');
-        Alert.alert(
-          'Izin Galeri Diperlukan',
-          'Aplikasi memerlukan akses galeri untuk memilih foto bukti sampah. Silakan buka Pengaturan > Aplikasi > BinGo! > Izin untuk mengaktifkan akses galeri.',
-          [
-            { text: 'Buka Pengaturan', onPress: () => {
-              console.log('User requested to open settings');
-            }},
-            { text: 'Batal', style: 'cancel' }
-          ]
-        );
-        return;
-      }
-
-      console.log('🖼️ [Gallery] Permission granted, launching gallery...');
-      
-      const result = await launchImageLibraryAsync();
-
-      console.log('🖼️ [Gallery] Gallery result:', {
-        canceled: result.canceled,
-        assetsCount: result.assets?.length,
-        hasUri: result.assets?.[0]?.uri ? 'yes' : 'no'
-      });
-
-      if (!result.canceled && result.assets && result.assets.length > 0) {
-        const imageUri = result.assets[0].uri;
-        if (imageUri) {
-          console.log('✅ [Gallery] Image selected successfully');
-          setPhotoUri(imageUri);
-          await triggerSuccessNotification();
-          Alert.alert(
-            'Berhasil!',
-            'Foto berhasil dipilih. Anda dapat melanjutkan proses penjemputan.',
-            [{ text: 'OK' }]
-          );
-        } else {
-          throw new Error('No image URI returned from gallery');
-        }
-      } else {
-        console.log('ℹ️ [Gallery] User cancelled image selection');
-      }
-    } catch (error: any) {
-      console.log('❌ [Gallery] Error occurred:', error?.message || 'Unknown error');
-      
-      Alert.alert(
-        'Error',
-        'Gagal mengakses galeri atau kamera. Silakan coba lagi.',
-        [
-          { text: 'Coba Lagi', onPress: () => {
-            setTimeout(() => handlePickImage(), 500);
-          }},
-          { text: 'Batal', style: 'cancel' }
-        ]
-      );
-    }
-  };
+  }, [visible]);
 
   const handleSubmit = async () => {
-    await triggerMediumImpact();
-    
-    // Validation
+    setError(null);
+    const cm = parseFloat(volumeHeightCm.replace(',', '.'));
+
     if (!address.trim()) {
-      Alert.alert('Error', 'Masukkan alamat penjemputan');
+      setError('Masukkan alamat penjemputan');
+      return;
+    }
+    if (!Number.isFinite(cm) || cm <= 0) {
+      setError('Masukkan tinggi volume sampah dalam cm (contoh: 45)');
+      return;
+    }
+    if (cm > 200) {
+      setError('Tinggi volume maksimal 200 cm');
+      return;
+    }
+    if (!user) {
+      setError('Anda harus login terlebih dahulu');
       return;
     }
 
-    if (!weight.trim() || parseFloat(weight) <= 0) {
-      Alert.alert('Error', 'Masukkan berat yang valid (contoh: 5)');
-      return;
-    }
+    setSubmitting(true);
+    try {
+      let latitude = PALEMBANG_CENTER.latitude;
+      let longitude = PALEMBANG_CENTER.longitude;
 
-    if (!photoUri) {
-      Alert.alert(
-        'Foto Diperlukan',
-        'Anda harus mengambil foto kondisi tempat sampah sebelum melanjutkan.',
-        [{ text: 'OK' }]
-      );
-      return;
-    }
+      if (Platform.OS !== 'web') {
+        try {
+          const { status } = await Location.requestForegroundPermissionsAsync();
+          if (status === 'granted') {
+            const loc = await Location.getCurrentPositionAsync({});
+            latitude = loc.coords.latitude;
+            longitude = loc.coords.longitude;
+          }
+        } catch {
+          /* fallback Palembang center */
+        }
+      }
 
-    if (!user || !user.id) {
-      Alert.alert('Error', 'Data pengguna tidak tersedia. Coba login ulang.');
-      return;
-    }
-
-    const request: PickupRequest = {
-      id: `req-${Date.now()}`,
-      userId: user.id,
-      userName: user.name,
-      address: address.trim(),
-      wasteType: selectedType,
-      estimatedWeight: parseFloat(weight),
-      photoUri,
-      status: 'pending',
-      createdAt: new Date(),
-      priority: 'medium',
-    };
-
-    // Check if offline
-    if (!isConnected) {
-      await addToQueue({
-        type: 'pickup-request',
-        data: request,
-      });
-      
-      await triggerWarningNotification();
-      Alert.alert(
-        '📡 Offline Mode',
-        'Tidak ada koneksi internet. Permintaan Anda telah disimpan dan akan otomatis terkirim saat online.',
-        [{ text: 'OK', onPress: handleClose }]
-      );
-      return;
-    }
-
-    setIsSearching(true);
-
-    // Simulate finding collector (2 seconds delay)
-    setTimeout(async () => {
-      addPickupRequest(request);
-
-      // Create a task for collectors
-      addTask({
-        id: `task-${Date.now()}`,
-        type: 'pickup-request',
-        address: request.address,
-        description: `Pickup request: ${weight}kg of ${selectedType} waste`,
-        priority: request.priority,
-        status: 'new',
-        createdAt: new Date(),
-        pickupRequest: request,
+      await createPickupRequest({
+        address: address.trim(),
+        wasteType,
+        volumeHeightCm: cm,
+        latitude,
+        longitude,
       });
 
-      setIsSearching(false);
-      await triggerSuccessNotification();
-      Alert.alert(
-        'Berhasil!',
-        'Permintaan penjemputan Anda telah dikirim. Petugas akan segera ditugaskan.',
-        [{ text: 'OK', onPress: handleClose }]
-      );
-    }, 2000);
-  };
-
-  const handleClose = () => {
-    setSelectedType('organic');
-    setWeight('');
-    setAddress('');
-    setPhotoUri(undefined);
-    setIsSearching(false);
-    
-    if (typeof onClose === 'function') {
-      onClose();
-    }
-    
-    if (router && typeof router.replace === 'function') {
-      router.replace('/(tabs-user)/home');
+      setSuccess(true);
+      setTimeout(() => {
+        onClose();
+      }, 1200);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal mengirim request');
+    } finally {
+      setSubmitting(false);
     }
   };
-
-  // Form validation as boolean variable
-  const isFormValid = !!selectedType && !!weight.trim() && !!address.trim() && !!photoUri;
 
   return (
     <Modal
       visible={visible}
-      animationType="slide"
       transparent
-      onRequestClose={handleClose}
+      animationType="slide"
+      onRequestClose={onClose}
     >
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        className="flex-1"
-      >
-        <View className="flex-1 bg-black/60 justify-end">
-          <View className="bg-white rounded-t-3xl max-h-[90%] overflow-hidden">
-            {/* Glassmorphism Header with Gradient */}
-            <LinearGradient
-              colors={['#10B981', '#059669']}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              className="px-6 py-6"
-            >
-              <View className="flex-row items-center justify-between">
-                <View className="flex-1">
-                  <View className="flex-row items-center">
-                    <Trash2 size={24} color="#fff" />
-                    <Text className="text-white text-xl font-bold ml-2">
-                      {STR.requestPickup}
-                    </Text>
-                  </View>
-                  <Text className="text-white/80 text-sm mt-1">
-                    Isi data untuk penjemputan sampah
-                  </Text>
-                  {!isConnected && (
-                    <View className="flex-row items-center mt-2 bg-red-500/90 px-3 py-1 rounded-full self-start">
-                      <WifiOff size={12} color="#fff" />
-                      <Text className="text-white text-xs ml-1 font-semibold">Mode Offline</Text>
-                    </View>
-                  )}
-                </View>
-                <TouchableOpacity 
-                  onPress={handleClose}
-                  className="bg-white/20 p-2 rounded-full"
-                  activeOpacity={0.7}
-                >
-                  <X size={24} color="#fff" />
-                </TouchableOpacity>
-              </View>
-            </LinearGradient>
+      <Pressable style={styles.backdrop} onPress={onClose}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={styles.kav}
+        >
+          <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
+            <View style={styles.handle} />
 
-            <ScrollView className="px-6 pt-4" showsVerticalScrollIndicator={false}>
-              {/* Kategori Sampah */}
-              <View className="mb-6">
-                <Text className="text-secondary-700 font-bold text-lg mb-4">
-                  Kategori Sampah
+            <View style={styles.header}>
+              <View style={styles.flex1}>
+                <Text style={styles.title}>Request Pickup</Text>
+                <Text style={styles.subtitle}>
+                  Use case skripsi · Tinggi volume (cm)
                 </Text>
-                {/* First row - 4 categories */}
-                <View className="flex-row gap-2 mb-3">
-                  {wasteTypes.slice(0, 4).map((item) => (
-                    <TouchableOpacity
-                      key={item.type}
-                      className={`flex-1 py-3 px-2 rounded-xl border-2 ${
-                        selectedType === item.type
-                          ? 'bg-green-50 border-green-400'
-                          : 'bg-white border-secondary-200'
-                      }`}
-                      onPress={() => setSelectedType(item.type as WasteType)}
-                      activeOpacity={0.7}
-                    >
-                      <View className="items-center">
-                        <Text className="text-xl mb-1">{item.icon}</Text>
-                        <Text
-                          className={
-                            selectedType === item.type
-                              ? "font-bold text-green-700 text-xs text-center"
-                              : "text-secondary-600 text-xs text-center font-medium"
-                          }
-                          numberOfLines={2}
-                        >
-                          {item.label}
-                        </Text>
-                      </View>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-                {/* Second row - 3 categories */}
-                <View className="flex-row gap-2">
-                  {wasteTypes.slice(4).map((item) => (
-                    <TouchableOpacity
-                      key={item.type}
-                      className={`flex-1 py-3 px-2 rounded-xl border-2 ${
-                        selectedType === item.type
-                          ? 'bg-green-50 border-green-400'
-                          : 'bg-white border-secondary-200'
-                      }`}
-                      onPress={() => setSelectedType(item.type as WasteType)}
-                      activeOpacity={0.7}
-                    >
-                      <View className="items-center">
-                        <Text className="text-xl mb-1">{item.icon}</Text>
-                        <Text
-                          className={
-                            selectedType === item.type
-                              ? "font-bold text-green-700 text-xs text-center"
-                              : "text-secondary-600 text-xs text-center font-medium"
-                          }
-                          numberOfLines={2}
-                        >
-                          {item.label}
-                        </Text>
-                      </View>
-                    </TouchableOpacity>
-                  ))}
-                </View>
               </View>
+              <TouchableOpacity style={styles.closeBtn} onPress={onClose}>
+                <X size={20} color="#75a085" />
+              </TouchableOpacity>
+            </View>
 
-              {/* Photo Section */}
-              <View className="mb-4">
-                <View className="flex-row items-center justify-between mb-3">
-                  <Text className="text-secondary-700 font-bold text-base">
-                    📸 Foto Kondisi Tempat Sampah
-                  </Text>
-                  <View className="bg-red-500 px-3 py-1 rounded-full">
-                    <Text className="text-white text-xs font-bold">WAJIB</Text>
-                  </View>
-                </View>
-                
-                {photoUri ? (
-                  <View>
-                    <View className="relative">
-                      <Image
-                        source={{ uri: photoUri }}
-                        className="w-full h-52 rounded-2xl"
-                        resizeMode="cover"
-                      />
-                      <TouchableOpacity 
-                        onPress={() => setPhotoUri(undefined)}
-                        className="absolute top-3 right-3 bg-red-500 p-2 rounded-full"
-                        activeOpacity={0.8}
-                      >
-                        <X size={18} color="#fff" />
-                      </TouchableOpacity>
-                      <View className="absolute bottom-3 left-3 bg-green-500/90 px-3 py-1 rounded-full flex-row items-center">
-                        <CheckCircle size={14} color="#fff" />
-                        <Text className="text-white text-xs font-bold ml-1">Foto Terlampir</Text>
-                      </View>
-                    </View>
-                    <View className="flex-row gap-3 mt-3">
-                      <TouchableOpacity 
-                        onPress={handleTakePhoto}
-                        className="flex-1 bg-primary py-3 rounded-xl flex-row items-center justify-center"
-                        activeOpacity={0.8}
-                      >
-                        <Camera size={18} color="#fff" />
-                        <Text className="text-white font-semibold ml-2">Ambil Ulang</Text>
-                      </TouchableOpacity>
-                    </View>
-                  </View>
-                ) : (
-                  <View className="border-2 border-dashed border-red-300 bg-red-50/50 rounded-2xl p-8">
-                    <View className="items-center">
-                      <View className="bg-red-100 p-4 rounded-full mb-3">
-                        <Camera size={40} color="#EF4444" />
-                      </View>
-                      <Text className="text-red-700 font-bold text-base text-center">
-                        Foto Diperlukan
-                      </Text>
-                      <Text className="text-red-500 text-sm mt-2 text-center">
-                        Ambil foto kondisi tempat sampah yang akan dijemput untuk dokumentasi
-                      </Text>
-                    </View>
-                    <View className="flex-row gap-3 mt-4">
-                      <TouchableOpacity 
-                        onPress={handleTakePhoto}
-                        className="flex-1 bg-primary py-3 rounded-xl flex-row items-center justify-center"
-                        activeOpacity={0.8}
-                      >
-                        <Camera size={18} color="#fff" />
-                        <Text className="text-white font-semibold ml-2">Kamera</Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity 
-                        onPress={handlePickImage}
-                        className="flex-1 border-2 border-primary py-3 rounded-xl flex-row items-center justify-center bg-white"
-                        activeOpacity={0.8}
-                      >
-                        <Text className="text-primary font-bold">🖼️</Text>
-                        <Text className="text-primary font-semibold ml-2">Galeri</Text>
-                      </TouchableOpacity>
-                    </View>
-                  </View>
-                )}
-              </View>
-
-              {/* Address Input */}
-              <View className="mb-4">
-                <Text className="text-secondary-700 font-semibold mb-2">
-                  📍 Alamat Penjemputan
+            {success ? (
+              <View style={styles.successBox}>
+                <Text style={styles.successTitle}>Request terkirim</Text>
+                <Text style={styles.successBody}>
+                  Petugas akan melihat antrean Anda (SLA 1 jam setelah diterima).
                 </Text>
-                <Input
-                  placeholder="Masukkan alamat lengkap"
+              </View>
+            ) : (
+              <>
+                <Text style={styles.label}>JENIS SAMPAH</Text>
+                <View style={styles.typeRow}>
+                  {WASTE_OPTIONS.map(({ type, label, Icon, color }) => {
+                    const active = wasteType === type;
+                    return (
+                      <TouchableOpacity
+                        key={type}
+                        style={[
+                          styles.typeChip,
+                          active && {
+                            borderColor: color,
+                            backgroundColor: `${color}22`,
+                          },
+                        ]}
+                        onPress={() => setWasteType(type)}
+                        activeOpacity={0.85}
+                      >
+                        <Icon size={18} color={active ? color : '#75a085'} />
+                        <Text
+                          style={[styles.typeLabel, active && { color }]}
+                        >
+                          {label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                <Text style={styles.label}>TINGGI VOLUME SAMPAH (CM)</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Contoh: 45"
+                  placeholderTextColor="#717972"
+                  keyboardType="decimal-pad"
+                  value={volumeHeightCm}
+                  onChangeText={setVolumeHeightCm}
+                />
+                <Text style={styles.hint}>
+                  Ukur tinggi tumpukan/volume sampah dalam centimeter (bukan kg).
+                </Text>
+
+                <Text style={styles.label}>ALAMAT PENJEMPUTAN</Text>
+                <TextInput
+                  style={[styles.input, styles.inputMultiline]}
+                  placeholder="Alamat lengkap di Palembang"
+                  placeholderTextColor="#717972"
                   value={address}
                   onChangeText={setAddress}
                   multiline
-                  numberOfLines={2}
-                  className="bg-white"
                 />
-              </View>
 
-              {/* Weight Input */}
-              <View className="mb-4">
-                <Text className="text-secondary-700 font-semibold mb-2">
-                  ⚖️ Perkiraan Berat (kg)
-                </Text>
-                <Input
-                  placeholder="Contoh: 5"
-                  value={weight}
-                  onChangeText={setWeight}
-                  keyboardType="decimal-pad"
-                  className="bg-white"
-                />
-              </View>
-            </ScrollView>
+                {error ? <Text style={styles.error}>{error}</Text> : null}
 
-            {/* Enhanced Footer */}
-            <View className="p-6 border-t-2 border-secondary-100 bg-gray-50">
-              <TouchableOpacity
-                onPress={handleSubmit}
-                disabled={!isFormValid || isSearching}
-                activeOpacity={0.8}
-                className={
-                  !isFormValid || isSearching
-                    ? "py-4 rounded-xl flex-row items-center justify-center bg-gray-300"
-                    : "py-4 rounded-xl flex-row items-center justify-center bg-primary"
-                }
-              >
-                {isSearching && (
-                  <>
-                    <ActivityIndicator size="small" color="#fff" />
-                    <Text className="text-white font-bold ml-2">
-                      Mencari Petugas...
-                    </Text>
-                  </>
-                )}
-                {!isSearching && (
-                  <>
-                    <Trash2 size={20} color="#fff" />
-                    <Text className="text-white font-bold text-base ml-2">
-                      Kirim Permintaan Penjemputan
-                    </Text>
-                  </>
-                )}
-              </TouchableOpacity>
-              
-              {!isFormValid && (
-                <View className="mt-3 bg-red-50 p-3 rounded-lg">
-                  <View className="space-y-1">
-                    {!photoUri && (
-                      <Text className="text-red-600 text-xs text-center font-semibold">
-                        ⚠️ Foto kondisi tempat sampah wajib dilampirkan
-                      </Text>
-                    )}
-                    {!address.trim() && (
-                      <Text className="text-red-600 text-xs text-center font-semibold">
-                        ⚠️ Alamat harus diisi
-                      </Text>
-                    )}
-                    {!weight.trim() && (
-                      <Text className="text-red-600 text-xs text-center font-semibold">
-                        ⚠️ Berat sampah harus diisi
-                      </Text>
-                    )}
-                  </View>
-                </View>
-              )}
-            </View>
-          </View>
-        </View>
-      </KeyboardAvoidingView>
+                <TouchableOpacity
+                  style={styles.submit}
+                  onPress={handleSubmit}
+                  disabled={submitting}
+                  activeOpacity={0.9}
+                >
+                  {submitting ? (
+                    <ActivityIndicator color="#fff" />
+                  ) : (
+                    <Text style={styles.submitText}>Kirim Request</Text>
+                  )}
+                </TouchableOpacity>
+              </>
+            )}
+          </Pressable>
+        </KeyboardAvoidingView>
+      </Pressable>
     </Modal>
   );
 }
+
+const styles = StyleSheet.create({
+  backdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    justifyContent: 'flex-end',
+  },
+  kav: {
+    justifyContent: 'flex-end',
+  },
+  sheet: {
+    backgroundColor: '#001f11',
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
+    borderTopWidth: 1,
+    borderColor: 'rgba(117, 160, 133, 0.35)',
+    paddingHorizontal: 20,
+    paddingBottom: 28,
+    paddingTop: 10,
+    maxHeight: '88%',
+  },
+  handle: {
+    alignSelf: 'center',
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: 'rgba(117, 160, 133, 0.4)',
+    marginBottom: 14,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    marginBottom: 20,
+  },
+  flex1: { flex: 1 },
+  title: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: '#ffffff',
+    letterSpacing: -0.3,
+  },
+  subtitle: {
+    marginTop: 4,
+    fontSize: 12,
+    color: '#75a085',
+  },
+  closeBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(10, 54, 34, 0.9)',
+    borderWidth: 1,
+    borderColor: 'rgba(117, 160, 133, 0.28)',
+  },
+  label: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 1.1,
+    color: '#75a085',
+    marginBottom: 8,
+    marginTop: 4,
+  },
+  hint: {
+    fontSize: 11,
+    color: '#717972',
+    marginTop: -8,
+    marginBottom: 14,
+    lineHeight: 16,
+  },
+  typeRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 16,
+  },
+  typeChip: {
+    flex: 1,
+    minHeight: 72,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: 'rgba(117, 160, 133, 0.28)',
+    backgroundColor: 'rgba(10, 54, 34, 0.92)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    padding: 8,
+  },
+  typeLabel: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#75a085',
+    textAlign: 'center',
+  },
+  input: {
+    minHeight: 52,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: 'rgba(117, 160, 133, 0.28)',
+    backgroundColor: 'rgba(10, 54, 34, 0.92)',
+    color: '#ffffff',
+    paddingHorizontal: 14,
+    fontSize: 15,
+    marginBottom: 14,
+  },
+  inputMultiline: {
+    minHeight: 80,
+    paddingTop: 14,
+    textAlignVertical: 'top',
+  },
+  error: {
+    color: '#ffdad6',
+    fontSize: 13,
+    marginBottom: 12,
+  },
+  submit: {
+    backgroundColor: '#111111',
+    minHeight: 56,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.06)',
+    marginTop: 4,
+  },
+  submitText: {
+    color: '#ffffff',
+    fontSize: 15,
+    fontWeight: '700',
+    letterSpacing: 0.3,
+  },
+  successBox: {
+    paddingVertical: 32,
+    alignItems: 'center',
+  },
+  successTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#6bfe9c',
+    marginBottom: 8,
+  },
+  successBody: {
+    fontSize: 14,
+    color: '#75a085',
+    textAlign: 'center',
+    lineHeight: 20,
+    paddingHorizontal: 12,
+  },
+});

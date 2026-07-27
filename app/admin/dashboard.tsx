@@ -509,7 +509,7 @@ export default function AdminDashboardScreen() {
                             </Text>
                             <Text className="text-xs text-gray-600 mt-1">Status: {bin.status === 'critical' ? 'CRITICAL - SEGERA KOSONGKAN' : bin.status === 'high' ? 'TINGGI - PERLU PERHATIAN' : bin.status === 'medium' ? 'SEDANG' : bin.status === 'low' ? 'RENDAH' : 'KOSONG'}</Text>
                             <Text className="text-xs text-gray-500 mt-1">Kapasitas: {bin.capacity}L | Baterai: {bin.batteryLevel}%</Text>
-                            <Text className="text-xs text-gray-400">Update: {new Date(bin.lastUpdated).toLocaleString('id-ID')}</Text>
+                            <Text className="text-xs text-gray-400">Update: {new Date(bin.lastUpdated ?? Date.now()).toLocaleString('id-ID')}</Text>
                           </View>
                         </Callout>
                       </Marker>

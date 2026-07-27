@@ -1,251 +1,379 @@
-import React, { useState, useEffect } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, Alert, Switch } from 'react-native';
+import React, { useState } from 'react';
+import {
+  View,
+  Text,
+  ScrollView,
+  TouchableOpacity,
+  StyleSheet,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import {
-  triggerLightImpact,
-  triggerSuccessNotification,
-  triggerWarningNotification,
-} from '@/utils/hapticsSafe';
-import { Card, Button, UserSwitcher } from '@/components';
+  User,
+  Mail,
+  LogOut,
+  Settings,
+  Award,
+  Pencil,
+  MessageSquareWarning,
+  Moon,
+  Sun,
+  Languages,
+} from 'lucide-react-native';
+import { ConfirmModal, NoticeBanner } from '@/components';
 import { useAuthStore } from '@/stores/authStore';
+import { useThemeStore, getThemeColors } from '@/stores/themeStore';
 import { useLanguageStore } from '@/stores/languageStore';
-import { LANGUAGE_STRINGS } from '@/constants/languageStrings';
-import { User, Mail, LogOut, Settings, Award, TrendingUp, Fingerprint, Shield, Users } from 'lucide-react-native';
-import Constants from 'expo-constants';
 
-// Conditional import for LocalAuthentication - avoid crashes in Expo Go
-let LocalAuthentication: any = null;
-const isExpoGo = Constants.appOwnership === 'expo';
-
-if (!isExpoGo) {
-  try {
-    LocalAuthentication = require('expo-local-authentication');
-  } catch (error) {
-    console.log('LocalAuthentication not available:', error);
-  }
-}
-
+/** Citizen Profile — theme + language toggles */
 export default function UserProfileScreen() {
   const router = useRouter();
-  const { user, logout, isBiometricEnabled, setBiometricEnabled, activeSessions, getAllActiveSessions } = useAuthStore();
-  const { language } = useLanguageStore();
-  const t = LANGUAGE_STRINGS[language];
-  const [biometricAvailable, setBiometricAvailable] = useState(false);
-  const [showUserSwitcher, setShowUserSwitcher] = useState(false);
+  const user = useAuthStore((s) => s.user);
+  const logout = useAuthStore((s) => s.logout);
+  const theme = useThemeStore((s) => s.theme);
+  const toggleTheme = useThemeStore((s) => s.toggleTheme);
+  const c = getThemeColors(theme);
+  const language = useLanguageStore((s) => s.language);
+  const toggleLanguage = useLanguageStore((s) => s.toggleLanguage);
+  const t = useLanguageStore((s) => s.t);
 
-  const activeUserCount = getAllActiveSessions().length;
+  const [logoutOpen, setLogoutOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
 
-  useEffect(() => {
-    checkBiometricAvailability();
-  }, []);
-
-  const checkBiometricAvailability = async () => {
-    if (isExpoGo || !LocalAuthentication) {
-      setBiometricAvailable(false);
-      return;
-    }
-    
+  const doLogout = async () => {
+    setLoggingOut(true);
     try {
-      const hasHardware = await LocalAuthentication.hasHardwareAsync();
-      const isEnrolled = await LocalAuthentication.isEnrolledAsync();
-      setBiometricAvailable(hasHardware && isEnrolled);
-    } catch (error) {
-      console.log('Biometric check failed:', error);
-      setBiometricAvailable(false);
+      await logout();
+      setLogoutOpen(false);
+      router.replace('/(auth)/login');
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Logout gagal');
+    } finally {
+      setLoggingOut(false);
     }
-  };
-
-  const handleBiometricToggle = async (value: boolean) => {
-    await triggerLightImpact();
-
-    if (isExpoGo || !LocalAuthentication) {
-      Alert.alert('Not Available', 'Biometric authentication is not available in Expo Go. Please use a development build to test this feature.');
-      return;
-    }
-
-    if (value) {
-      // Enabling biometric - verify first
-      try {
-        const result = await LocalAuthentication.authenticateAsync({
-          promptMessage: t.biometricPrompt,
-          fallbackLabel: 'Use Password',
-        });
-
-        if (result.success) {
-          await setBiometricEnabled(true);
-          await triggerSuccessNotification();
-          Alert.alert(t.success, t.biometricSuccess);
-        } else {
-          Alert.alert('Gagal', t.biometricFailed);
-        }
-      } catch (error) {
-        console.log('Biometric auth failed:', error);
-        Alert.alert('Error', 'Biometric authentication failed');
-      }
-    } else {
-      // Disabling biometric
-      Alert.alert(
-        t.biometricDisableTitle,
-        t.biometricDisableMessage,
-        [
-          { text: t.cancel, style: 'cancel' },
-          {
-            text: t.disable,
-            style: 'destructive',
-            onPress: async () => {
-              await setBiometricEnabled(false);
-              await triggerWarningNotification();
-            },
-          },
-        ]
-      );
-    }
-  };
-
-  const handleLogout = () => {
-    Alert.alert(t.logout, t.logoutConfirm, [
-      { text: t.cancel, style: 'cancel' },
-      {
-        text: t.logout,
-        style: 'destructive',
-        onPress: async () => {
-          await logout();
-          router.replace('/(auth)/login');
-        },
-      },
-    ]);
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-secondary-50">
-      <ScrollView className="flex-1">
-        {/* Header */}
-        <View className="bg-primary px-6 py-8 rounded-b-3xl mb-6">
-          <View className="items-center">
-            <View className="bg-white rounded-full p-6 mb-4">
-              <User size={48} color="#10B981" />
-            </View>
-            <Text className="text-white text-2xl font-bold mb-1">
-              {user?.name}
+    <SafeAreaView style={[styles.root, { backgroundColor: c.bg }]} edges={['top']}>
+      <ScrollView
+        style={styles.flex}
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={styles.hero}>
+          <View
+            style={[
+              styles.avatar,
+              {
+                backgroundColor: c.surface,
+                borderColor: theme === 'dark' ? 'rgba(107,254,156,0.35)' : 'rgba(0,31,17,0.15)',
+              },
+            ]}
+          >
+            <User size={36} color={theme === 'dark' ? '#6bfe9c' : c.text} />
+          </View>
+          <Text style={[styles.name, { color: c.text }]}>{user?.name || 'Warga'}</Text>
+          <Text style={[styles.email, { color: c.textMuted }]}>{user?.email}</Text>
+          <View style={styles.roleChip}>
+            <Text style={[styles.roleText, { color: theme === 'dark' ? '#6bfe9c' : c.text }]}>
+              {t('citizen')}
             </Text>
-            <Text className="text-white/80 text-sm">{user?.email}</Text>
           </View>
         </View>
 
-        <View className="px-6">
-          {/* Stats */}
-          <Card variant="elevated" className="mb-6">
-            <Text className="text-secondary-900 text-lg font-bold mb-4">
-              {LANGUAGE_STRINGS[useLanguageStore((s) => s.language)].stats}
-            </Text>
-            <View className="flex-row justify-between mb-3">
-              <View className="flex-row items-center">
-                <TrendingUp size={20} color="#10B981" />
-                <Text className="ml-2 text-secondary-600">{LANGUAGE_STRINGS[useLanguageStore((s) => s.language)].totalRequests}</Text>
-              </View>
-              <Text className="text-secondary-900 font-semibold">0</Text>
-            </View>
-            <View className="flex-row justify-between mb-3">
-              <View className="flex-row items-center">
-                <Award size={20} color="#10B981" />
-                <Text className="ml-2 text-secondary-600">{LANGUAGE_STRINGS[useLanguageStore((s) => s.language)].wasteCollected}</Text>
-              </View>
-              <Text className="text-secondary-900 font-semibold">0 kg</Text>
-            </View>
-          </Card>
+        <NoticeBanner
+          visible={!!notice}
+          message={notice || ''}
+          variant="error"
+          onDismiss={() => setNotice(null)}
+        />
 
-          {/* Account Settings */}
-          <Text className="text-secondary-900 text-lg font-bold mb-3">
-            {LANGUAGE_STRINGS[useLanguageStore((s) => s.language)].accountSettings}
+        <View
+          style={[
+            styles.card,
+            {
+              backgroundColor: c.surface,
+              borderColor: c.border,
+              ...(theme === 'light'
+                ? {
+                    shadowColor: '#000',
+                    shadowOpacity: 0.05,
+                    shadowRadius: 8,
+                    shadowOffset: { width: 0, height: 2 },
+                    elevation: 2,
+                  }
+                : {}),
+            },
+          ]}
+        >
+          <Text style={[styles.sectionLabel, { color: c.textMuted }]}>
+            {t('account').toUpperCase()}
           </Text>
-
-          {/* Biometric Toggle */}
-          {biometricAvailable ? (
-            <Card variant="elevated" className="mb-3">
-              <View className="flex-row items-center py-3">
-                <Fingerprint size={20} color="#10B981" />
-                <View className="flex-1 ml-3">
-                  <Text className="text-secondary-900 font-semibold">
-                    {t.biometricLogin}
-                  </Text>
-                  <Text className="text-secondary-500 text-xs mt-0.5">
-                    {t.fastLoginWith}
-                  </Text>
-                </View>
-                <Switch
-                  value={isBiometricEnabled}
-                  onValueChange={handleBiometricToggle}
-                  trackColor={{ false: '#D1D5DB', true: '#10B981' }}
-                  thumbColor="white"
-                />
-              </View>
-            </Card>
-          ) : null}
-
-          {/* User Switcher - Only show if multiple users are active */}
-          {activeUserCount > 1 && (
-            <Card variant="elevated" className="mb-3">
-              <TouchableOpacity 
-                className="flex-row items-center py-3"
-                onPress={() => setShowUserSwitcher(true)}
-              >
-                <Users size={20} color="#10B981" />
-                <View className="flex-1 ml-3">
-                  <Text className="text-secondary-900 font-semibold">
-                    Ganti User
-                  </Text>
-                  <Text className="text-secondary-500 text-xs mt-0.5">
-                    {activeUserCount} user aktif saat ini
-                  </Text>
-                </View>
-                <Text className="text-secondary-400">&rsaquo;</Text>
-              </TouchableOpacity>
-            </Card>
-          )}
-
-          <Card variant="elevated" className="mb-3">
-            <TouchableOpacity 
-              className="flex-row items-center py-3"
-              onPress={() => router.push('/edit-profile')}
-            >
-              <User size={20} color="#6B7280" />
-              <Text className="ml-3 text-secondary-900 flex-1">
-                {LANGUAGE_STRINGS[useLanguageStore((s) => s.language)].editProfile}
+          <View style={styles.row}>
+            <User size={18} color={c.textMuted} />
+            <View style={styles.rowBody}>
+              <Text style={[styles.rowLabel, { color: c.textMuted }]}>{t('name')}</Text>
+              <Text style={[styles.rowValue, { color: c.text }]}>{user?.name}</Text>
+            </View>
+          </View>
+          <View style={[styles.divider, { backgroundColor: c.border }]} />
+          <View style={styles.row}>
+            <Mail size={18} color={c.textMuted} />
+            <View style={styles.rowBody}>
+              <Text style={[styles.rowLabel, { color: c.textMuted }]}>{t('email')}</Text>
+              <Text style={[styles.rowValue, { color: c.text }]}>{user?.email}</Text>
+            </View>
+          </View>
+          <View style={[styles.divider, { backgroundColor: c.border }]} />
+          <View style={styles.row}>
+            <Award size={18} color={c.mint} />
+            <View style={styles.rowBody}>
+              <Text style={[styles.rowLabel, { color: c.textMuted }]}>{t('ecoPoints')}</Text>
+              <Text style={[styles.rowValue, { color: c.text }]}>
+                {(user?.bingoPoints ?? 0).toLocaleString('id-ID')} PTS
               </Text>
-              <Text className="text-secondary-400">&rsaquo;</Text>
-            </TouchableOpacity>
-          </Card>
-
-          <Card variant="elevated" className="mb-3">
-            <TouchableOpacity 
-              className="flex-row items-center py-3"
-              onPress={() => router.push('/settings')}
-            >
-              <Settings size={20} color="#6B7280" />
-              <Text className="ml-3 text-secondary-900 flex-1">
-                {LANGUAGE_STRINGS[useLanguageStore((s) => s.language)].settings}
-              </Text>
-              <Text className="text-secondary-400">&rsaquo;</Text>
-            </TouchableOpacity>
-          </Card>
-
-          {/* Logout */}
-          <Button
-            title={LANGUAGE_STRINGS[useLanguageStore((s) => s.language)].logout}
-            variant="danger"
-            onPress={handleLogout}
-            className="mt-6"
-            icon={<LogOut size={20} color="white" />}
-          />
+            </View>
+          </View>
         </View>
+
+        {/* Theme + Language toggles */}
+        <View style={styles.toggleRow}>
+          <TouchableOpacity
+            style={[
+              styles.toggleBtn,
+              { backgroundColor: c.surface, borderColor: c.border },
+            ]}
+            onPress={toggleTheme}
+            activeOpacity={0.85}
+          >
+            {theme === 'dark' ? (
+              <Sun size={18} color={c.mint} />
+            ) : (
+              <Moon size={18} color={c.mint} />
+            )}
+            <Text style={[styles.toggleLabel, { color: c.text }]}>
+              {t('theme')}: {theme === 'dark' ? t('themeLight') : t('themeDark')}
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[
+              styles.toggleBtn,
+              { backgroundColor: c.surface, borderColor: c.border },
+            ]}
+            onPress={toggleLanguage}
+            activeOpacity={0.85}
+          >
+            <Languages size={18} color={c.mint} />
+            <Text style={[styles.toggleLabel, { color: c.text }]}>
+              {t('language')}: {language === 'id' ? 'ID' : 'EN'}
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        <TouchableOpacity
+          style={styles.obsidianBtn}
+          activeOpacity={0.9}
+          onPress={() => router.push('/edit-profile')}
+        >
+          <Pencil size={18} color="#fff" />
+          <Text style={styles.obsidianBtnText}>{t('editProfile')}</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={[
+            styles.complaintBtn,
+            {
+              backgroundColor: theme === 'dark' ? '#0a3622' : '#001f11',
+              borderColor: 'rgba(107, 254, 156, 0.35)',
+            },
+          ]}
+          activeOpacity={0.9}
+          onPress={() => router.push('/(tabs-user)/complaint')}
+        >
+          <MessageSquareWarning size={18} color="#6bfe9c" />
+          <Text style={styles.complaintBtnText}>{t('complaint')}</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={[
+            styles.secondaryBtn,
+            { backgroundColor: c.card, borderColor: c.border },
+          ]}
+          activeOpacity={0.85}
+          onPress={() => router.push('/settings')}
+        >
+          <Settings size={18} color={c.text} />
+          <Text style={[styles.secondaryBtnText, { color: c.text }]}>
+            {t('settings')}
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.logoutBtn}
+          activeOpacity={0.9}
+          onPress={() => setLogoutOpen(true)}
+        >
+          <LogOut size={18} color={c.danger} />
+          <Text style={[styles.logoutText, { color: c.danger }]}>{t('signOut')}</Text>
+        </TouchableOpacity>
       </ScrollView>
 
-      {/* User Switcher Modal */}
-      <UserSwitcher
-        visible={showUserSwitcher}
-        onClose={() => setShowUserSwitcher(false)}
+      <ConfirmModal
+        visible={logoutOpen}
+        title={t('signOut')}
+        message={t('logoutConfirm')}
+        confirmLabel={t('signOut')}
+        cancelLabel={t('cancel')}
+        destructive
+        loading={loggingOut}
+        onCancel={() => setLogoutOpen(false)}
+        onConfirm={doLogout}
       />
     </SafeAreaView>
   );
 }
+
+const styles = StyleSheet.create({
+  root: { flex: 1 },
+  flex: { flex: 1 },
+  content: { paddingBottom: 40, paddingHorizontal: 20 },
+  hero: {
+    alignItems: 'center',
+    paddingTop: 24,
+    paddingBottom: 24,
+  },
+  avatar: {
+    width: 88,
+    height: 88,
+    borderRadius: 44,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 14,
+  },
+  name: {
+    fontSize: 24,
+    fontWeight: '700',
+    letterSpacing: -0.3,
+  },
+  email: {
+    marginTop: 4,
+    fontSize: 13,
+  },
+  roleChip: {
+    marginTop: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: 'rgba(107, 254, 156, 0.25)',
+  },
+  roleText: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 1,
+  },
+  card: {
+    marginBottom: 16,
+    borderRadius: 8,
+    padding: 20,
+    borderWidth: 1,
+  },
+  sectionLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 1.2,
+    marginBottom: 14,
+  },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    minHeight: 48,
+  },
+  rowBody: { flex: 1 },
+  rowLabel: { fontSize: 11, marginBottom: 2 },
+  rowValue: { fontSize: 15, fontWeight: '600' },
+  divider: {
+    height: StyleSheet.hairlineWidth,
+    marginVertical: 10,
+  },
+  toggleRow: {
+    gap: 10,
+    marginBottom: 16,
+  },
+  toggleBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    minHeight: 52,
+    borderRadius: 8,
+    borderWidth: 1,
+    paddingHorizontal: 16,
+  },
+  toggleLabel: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  obsidianBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: '#111111',
+    minHeight: 56,
+    borderRadius: 8,
+    marginBottom: 12,
+  },
+  obsidianBtnText: {
+    color: '#ffffff',
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  complaintBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    minHeight: 56,
+    borderRadius: 8,
+    marginBottom: 12,
+    borderWidth: 1,
+  },
+  complaintBtnText: {
+    color: '#6bfe9c',
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  secondaryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    minHeight: 52,
+    borderRadius: 8,
+    borderWidth: 1,
+    marginBottom: 12,
+  },
+  secondaryBtnText: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  logoutBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: 'rgba(186, 26, 26, 0.08)',
+    minHeight: 56,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: 'rgba(186, 26, 26, 0.35)',
+    marginTop: 8,
+  },
+  logoutText: {
+    fontSize: 15,
+    fontWeight: '700',
+  },
+});

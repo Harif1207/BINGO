@@ -6,7 +6,6 @@ import {
   Image,
   TouchableOpacity,
   ActivityIndicator,
-  Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -28,13 +27,11 @@ interface CameraTelemetryModeProps {
   visible: boolean;
   taskLabel?: string;
   onCancel: () => void;
-  /** Called with local file URI after user confirms */
   onConfirm: (localUri: string) => Promise<void> | void;
 }
 
 /**
- * Camera Telemetry Mode — proof-of-work capture before completing a task.
- * Eco-Professional dark forest UI.
+ * Camera Telemetry Mode — no Alert.alert (web-frame safe).
  */
 export function CameraTelemetryMode({
   visible,
@@ -45,11 +42,13 @@ export function CameraTelemetryMode({
   const [previewUri, setPreviewUri] = useState<string | null>(null);
   const [capturing, setCapturing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const reset = () => {
     setPreviewUri(null);
     setCapturing(false);
     setSubmitting(false);
+    setNotice(null);
   };
 
   const handleClose = () => {
@@ -60,6 +59,7 @@ export function CameraTelemetryMode({
 
   const capture = async (source: 'camera' | 'gallery') => {
     setCapturing(true);
+    setNotice(null);
     try {
       const result =
         source === 'camera'
@@ -70,8 +70,7 @@ export function CameraTelemetryMode({
         setPreviewUri(result.assets[0].uri);
       }
     } catch (err) {
-      Alert.alert(
-        'Gagal',
+      setNotice(
         err instanceof Error ? err.message : 'Tidak bisa mengambil foto'
       );
     } finally {
@@ -81,17 +80,17 @@ export function CameraTelemetryMode({
 
   const handleConfirm = async () => {
     if (!previewUri) {
-      Alert.alert('Bukti diperlukan', 'Ambil atau pilih foto terlebih dahulu.');
+      setNotice('Bukti diperlukan — ambil atau pilih foto terlebih dahulu.');
       return;
     }
 
     setSubmitting(true);
+    setNotice(null);
     try {
       await onConfirm(previewUri);
       reset();
     } catch (err) {
-      Alert.alert(
-        'Upload gagal',
+      setNotice(
         err instanceof Error ? err.message : 'Tidak bisa mengunggah bukti'
       );
     } finally {
@@ -107,7 +106,6 @@ export function CameraTelemetryMode({
       onRequestClose={handleClose}
     >
       <SafeAreaView className="flex-1 bg-forest-bg">
-        {/* Top bar */}
         <View className="px-5 pt-2 pb-4 flex-row items-center justify-between border-b border-forest-border">
           <View className="flex-1 pr-3">
             <Text className="text-mint-bright text-[10px] font-bold uppercase tracking-widest">
@@ -132,7 +130,6 @@ export function CameraTelemetryMode({
         </View>
 
         <View className="flex-1 px-5 py-5">
-          {/* Anti-fraud badge */}
           <View className="flex-row items-center self-start mb-4 px-3 py-1.5 rounded-full bg-mint-subtle border border-mint/30">
             <ShieldCheck size={14} color="#34D399" />
             <Text className="ml-1.5 text-mint-bright text-[10px] font-bold uppercase tracking-wider">
@@ -140,7 +137,12 @@ export function CameraTelemetryMode({
             </Text>
           </View>
 
-          {/* Viewfinder / Preview */}
+          {notice ? (
+            <View className="mb-4 px-4 py-3 rounded-xl border border-danger/40 bg-danger/15">
+              <Text className="text-red-200 text-sm">{notice}</Text>
+            </View>
+          ) : null}
+
           <GlassCard className="flex-1 mb-5 overflow-hidden" padding="none">
             {previewUri ? (
               <Image
@@ -158,7 +160,7 @@ export function CameraTelemetryMode({
                   Ambil foto kondisi tong / lokasi
                 </Text>
                 <Text className="text-secondary-400 text-sm text-center">
-                  Foto wajib sebelum menandai tugas selesai. Gunakan kamera atau galeri.
+                  Foto wajib sebelum menandai tugas selesai.
                 </Text>
               </View>
             )}
@@ -171,7 +173,6 @@ export function CameraTelemetryMode({
             </View>
           ) : null}
 
-          {/* Actions */}
           {!previewUri ? (
             <View className="gap-3">
               <Button

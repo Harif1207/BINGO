@@ -17,11 +17,13 @@ if (!isExpoGo) {
         shouldShowAlert: true,
         shouldPlaySound: true,
         shouldSetBadge: true,
+        shouldShowBanner: true,
+        shouldShowList: true,
       }),
     });
     console.log('✅ [Notifications] Handler configured (Development Build)');
   } catch (error) {
-    console.log('⚠️  [Notifications] Handler setup failed:', error?.message || error);
+    console.log('⚠️  [Notifications] Handler setup failed:', error instanceof Error ? error.message : String(error));
   }
 } else {
   console.log('⚠️  [Notifications] Module loaded in Expo Go - remote notifications disabled (SDK 53)');
@@ -223,14 +225,19 @@ export class NotificationService {
         console.log('[Notification] Response:', actionIdentifier, data);
 
         // Handle different actions
+        const taskIdParam =
+          typeof data.taskId === 'string' || typeof data.taskId === 'number'
+            ? String(data.taskId)
+            : undefined;
+
         switch (actionIdentifier) {
           case 'take-now':
           case 'accept-pickup':
             // Navigate to pickup screen with task ID
-            if (data.taskId) {
+            if (taskIdParam) {
               router.push({
                 pathname: '/(tabs-collector)/pickup',
-                params: { taskId: data.taskId },
+                params: { taskId: taskIdParam },
               });
             }
             break;
@@ -240,10 +247,10 @@ export class NotificationService {
             break;
 
           case 'view-details':
-            if (data.taskId) {
+            if (taskIdParam) {
               router.push({
                 pathname: '/(tabs-collector)/dashboard',
-                params: { selectedTask: data.taskId },
+                params: { selectedTask: taskIdParam },
               });
             }
             break;
@@ -411,14 +418,14 @@ export class NotificationService {
     // Only cleanup if listeners exist
     if (this.notificationListener) {
       try {
-        Notifications.removeNotificationSubscription(this.notificationListener);
+        this.notificationListener.remove();
       } catch (error) {
         console.log('[Notifications] Cleanup listener error (safe to ignore)');
       }
     }
     if (this.responseListener) {
       try {
-        Notifications.removeNotificationSubscription(this.responseListener);
+        this.responseListener.remove();
       } catch (error) {
         console.log('[Notifications] Cleanup response listener error (safe to ignore)');
       }

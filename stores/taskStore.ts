@@ -21,6 +21,14 @@ interface TaskState {
   unsubscribeFromTasks: () => void;
   acceptTask: (taskId: string) => Promise<void>;
   completeTask: (taskId: string, proofLocalUri?: string) => Promise<void>;
+  createPickupRequest: (input: {
+    address: string;
+    wasteType: 'organic' | 'recyclable' | 'hazardous' | 'general';
+    /** Thesis: Tinggi Volume Sampah (cm) — stored in estimated_weight column */
+    volumeHeightCm: number;
+    latitude: number;
+    longitude: number;
+  }) => Promise<PickupRequest>;
 
   // Local helpers (pickup modal / legacy screens — until Phase 5 writes to Supabase)
   addTask: (task: Task) => void;
@@ -307,6 +315,102 @@ export const useTaskStore = create<TaskState>((set, get) => ({
           ? state.newRequestsCount + 1
           : state.newRequestsCount,
     })),
+
+  createPickupRequest: async (input) => {
+    if (!isSupabaseConfigured) {
+      throw new Error('Supabase belum dikonfigurasi');
+    }
+
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError || !user) {
+      throw new Error('Anda harus login untuk request pickup');
+    }
+
+    const profile = await supabase
+      .from('profiles')
+      .select('name')
+      .eq('id', user.id)
+      .single();
+
+    const userName =
+      profile.data?.name ||
+      user.user_metadata?.name ||
+      user.email?.split('@')[0] ||
+      'Warga';
+
+    // Thesis: volume height (cm). Priority by height thresholds.
+    const cm = input.volumeHeightCm;
+    const priority =
+      cm >= 80 ? 'high' : cm >= 40 ? 'medium' : 'low';
+
+    const { data, error } = await supabase
+      .from('pickup_requests')
+      .insert({
+        user_id: user.id,
+        user_name: userName,
+        latitude: input.latitude,
+        longitude: input.longitude,
+        address: input.address,
+        waste_type: input.wasteType,
+        estimated_weight: cm, // column reused: stores tinggi volume (cm)
+        status: 'pending',
+        priority,
+      })
+      .select('*')
+      .single();
+
+    if (error || !data) {
+      throw new Error(error?.message || 'Gagal membuat pickup request');
+    }
+
+    // Also create a collector task row
+    const { data: taskRow } = await supabase
+      .from('tasks')
+      .insert({
+        type: 'pickup-request',
+        pickup_request_id: data.id,
+        latitude: input.latitude,
+        longitude: input.longitude,
+        address: input.address,
+        description: `Pickup ${input.wasteType} · tinggi volume ${cm} cm`,
+        priority,
+        status: 'new',
+      })
+      .select('*')
+      .single();
+
+    const request: PickupRequest = {
+      id: data.id,
+      userId: data.user_id,
+      userName: data.user_name,
+      location: {
+        latitude: data.latitude,
+        longitude: data.longitude,
+        address: data.address,
+      },
+      address: data.address,
+      wasteType: data.waste_type as PickupRequest['wasteType'],
+      estimatedWeight: Number(data.estimated_weight),
+      status: data.status as PickupRequest['status'],
+      priority: data.priority,
+      createdAt: new Date(data.created_at),
+    };
+
+    set((s) => ({
+      pickupRequests: [request, ...s.pickupRequests],
+      tasks: taskRow
+        ? [mapRowToTask(taskRow), ...s.tasks]
+        : s.tasks,
+      newRequestsCount: s.newRequestsCount + 1,
+      error: null,
+    }));
+
+    return request;
+  },
 
   updateTask: (taskId, updates) =>
     set((state) => ({

@@ -53,7 +53,7 @@ export default function ForgotPasswordScreen() {
           ]
         );
       } else {
-        Alert.alert('Error', result.error?.message || 'Terjadi kesalahan');
+        Alert.alert('Error', result.message || 'Terjadi kesalahan');
       }
     } catch (error: any) {
       Alert.alert('Error', error.message || 'Terjadi kesalahan');

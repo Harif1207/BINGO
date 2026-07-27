@@ -58,6 +58,7 @@ export interface PhotoVerification {
 export interface Location {
   latitude: number;
   longitude: number;
+  address?: string;
 }
 
 export interface SmartBin {
@@ -84,7 +85,7 @@ export interface PickupRequest {
   address: string;
   wasteType: WasteType;
   wasteCategory?: WasteCategory;
-  estimatedWeight: number;
+  estimatedWeight: number; // thesis: stores tinggi volume sampah (cm)
   photoUri?: string;
   status: 'pending' | 'assigned' | 'in-progress' | 'completed' | 'cancelled';
   collectorId?: string;

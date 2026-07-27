@@ -7,20 +7,19 @@ import {
   Platform,
   TouchableOpacity,
   TextInput,
-  Alert,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Mail, Lock, User as UserIcon, Truck, Leaf } from 'lucide-react-native';
-import { Button, GlassCard, StatusBadge } from '@/components';
+import { Mail, Lock, Leaf } from 'lucide-react-native';
+import { Button, GlassCard, StatusBadge, NoticeBanner } from '@/components';
 import { useAuthStore } from '@/stores/authStore';
-import { UserRole } from '@/types';
+import { useRequireOnboardingDone } from '@/lib/onboarding';
 
 /**
- * Login — Supabase Auth via useAuthStore.login.
- * Post-auth navigation is handled by root _layout RBAC.
+ * Login — Supabase Auth. Role comes from profiles (RBAC), not from UI.
  */
 export default function LoginScreen() {
+  const onboardingReady = useRequireOnboardingDone();
   const router = useRouter();
   const login = useAuthStore((state) => state.login);
   const authError = useAuthStore((state) => state.error);
@@ -28,9 +27,15 @@ export default function LoginScreen() {
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [selectedRole, setSelectedRole] = useState<UserRole>('user');
   const [isLoading, setIsLoading] = useState(false);
   const [errors, setErrors] = useState({ email: '', password: '' });
+  const [notice, setNotice] = useState<string | null>(null);
+
+  if (!onboardingReady) {
+    return (
+      <SafeAreaView style={{ flex: 1, backgroundColor: '#001a0e' }} />
+    );
+  }
 
   const validateForm = () => {
     let valid = true;
@@ -58,19 +63,16 @@ export default function LoginScreen() {
 
   const handleLogin = async () => {
     clearError();
+    setNotice(null);
     if (!validateForm()) return;
 
     setIsLoading(true);
     try {
-      // Uses existing authStore (signInWithPassword under the hood).
-      // Role routing is automatic via app/_layout.tsx.
-      await login(email.trim(), password, selectedRole);
+      await login(email.trim(), password);
     } catch (error) {
       const message =
         error instanceof Error ? error.message : 'Login gagal. Coba lagi.';
-      if (message.toLowerCase().includes('konfirmasi')) {
-        Alert.alert('Konfirmasi Email', message);
-      }
+      setNotice(message);
     } finally {
       setIsLoading(false);
     }
@@ -82,7 +84,7 @@ export default function LoginScreen() {
       className="flex-1 bg-forest-bg"
     >
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={{ flex: 1, backgroundColor: '#001a0e' }}
         className="flex-1"
       >
@@ -105,59 +107,15 @@ export default function LoginScreen() {
           <GlassCard padding="lg" className="mb-8">
             <Text className="text-white text-2xl font-semibold mb-1">Masuk</Text>
             <Text className="text-secondary-400 text-sm mb-6">
-              Gunakan akun Supabase Anda
+              Role otomatis dari akun Anda (warga, petugas, atau admin)
             </Text>
 
-            <Text className="text-secondary-300 text-xs font-semibold uppercase tracking-widest mb-3">
-              Masuk sebagai
-            </Text>
-            <View className="flex-row gap-3 mb-6">
-              <TouchableOpacity
-                className={`flex-1 py-4 rounded-xl border items-center ${
-                  selectedRole === 'user'
-                    ? 'bg-mint-subtle border-mint'
-                    : 'bg-forest-surface/60 border-forest-border'
-                }`}
-                onPress={() => setSelectedRole('user')}
-                activeOpacity={0.85}
-              >
-                <UserIcon
-                  size={22}
-                  color={selectedRole === 'user' ? '#34D399' : '#9CA3AF'}
-                />
-                <Text
-                  className={`mt-2 font-semibold text-sm ${
-                    selectedRole === 'user' ? 'text-mint-bright' : 'text-secondary-400'
-                  }`}
-                >
-                  Warga
-                </Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                className={`flex-1 py-4 rounded-xl border items-center ${
-                  selectedRole === 'collector'
-                    ? 'bg-mint-subtle border-mint'
-                    : 'bg-forest-surface/60 border-forest-border'
-                }`}
-                onPress={() => setSelectedRole('collector')}
-                activeOpacity={0.85}
-              >
-                <Truck
-                  size={22}
-                  color={selectedRole === 'collector' ? '#34D399' : '#9CA3AF'}
-                />
-                <Text
-                  className={`mt-2 font-semibold text-sm ${
-                    selectedRole === 'collector'
-                      ? 'text-mint-bright'
-                      : 'text-secondary-400'
-                  }`}
-                >
-                  Petugas
-                </Text>
-              </TouchableOpacity>
-            </View>
+            <NoticeBanner
+              visible={!!notice}
+              message={notice || ''}
+              variant="error"
+              onDismiss={() => setNotice(null)}
+            />
 
             <Text className="text-secondary-300 text-sm font-medium mb-2">Email</Text>
             <View
@@ -175,8 +133,7 @@ export default function LoginScreen() {
                 keyboardType="email-address"
                 onChangeText={(t) => {
                   setEmail(t);
-                  setErrors((p) => ({ ...p, email: '' }));
-                  clearError();
+                  if (errors.email) setErrors((p) => ({ ...p, email: '' }));
                 }}
               />
             </View>
@@ -200,8 +157,7 @@ export default function LoginScreen() {
                 secureTextEntry
                 onChangeText={(t) => {
                   setPassword(t);
-                  setErrors((p) => ({ ...p, password: '' }));
-                  clearError();
+                  if (errors.password) setErrors((p) => ({ ...p, password: '' }));
                 }}
               />
             </View>
@@ -233,7 +189,7 @@ export default function LoginScreen() {
           </GlassCard>
 
           <Text className="text-center text-secondary-500 text-xs pb-8">
-            Supabase Auth · Eco-Professional
+            BinGo! · Palembang
           </Text>
         </ScrollView>
       </KeyboardAvoidingView>

@@ -9,15 +9,25 @@ import {
 import { Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useAuthStore } from '@/stores/authStore';
+import { useThemeStore, getThemeColors } from '@/stores/themeStore';
+import { AndroidPhoneFrame } from '@/components/AndroidPhoneFrame';
 import '../global.css';
 
-function AppStack() {
+/** Shared screens outside role tabs — never bounce these */
+const SHARED_ROOTS = new Set([
+  'edit-profile',
+  'settings',
+  'fallback',
+  'auth',
+]);
+
+function AppStack({ bg }: { bg: string }) {
   return (
-    <View style={styles.fill}>
+    <View style={[styles.fill, { backgroundColor: bg }]}>
       <Stack
         screenOptions={{
           headerShown: false,
-          contentStyle: { backgroundColor: '#001a0e', flex: 1 },
+          contentStyle: { backgroundColor: bg, flex: 1 },
           animation: Platform.OS === 'web' ? 'none' : 'fade',
         }}
       >
@@ -26,9 +36,19 @@ function AppStack() {
         <Stack.Screen name="(tabs-user)" />
         <Stack.Screen name="(tabs-collector)" />
         <Stack.Screen name="admin" />
+        <Stack.Screen name="edit-profile" />
+        <Stack.Screen name="settings" />
+        <Stack.Screen name="fallback" />
+        <Stack.Screen name="auth" />
       </Stack>
     </View>
   );
+}
+
+function homeForRole(role: string | undefined) {
+  if (role === 'collector') return '/(tabs-collector)/dashboard';
+  if (role === 'admin') return '/admin/dashboard';
+  return '/(tabs-user)/home';
 }
 
 export default function RootLayout() {
@@ -38,40 +58,52 @@ export default function RootLayout() {
   const user = useAuthStore((s) => s.user);
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const isLoading = useAuthStore((s) => s.isLoading);
+  const theme = useThemeStore((s) => s.theme);
+  const colors = getThemeColors(theme);
 
-  // Force full-height dark page on web (prevents blank white canvas)
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof document === 'undefined') return;
     const html = document.documentElement;
     const body = document.body;
     html.style.height = '100%';
-    html.style.backgroundColor = '#0a0a0a';
+    html.style.backgroundColor = colors.desk;
     body.style.height = '100%';
     body.style.margin = '0';
-    body.style.backgroundColor = '#0a0a0a';
+    body.style.backgroundColor = colors.desk;
     body.style.overflow = 'hidden';
     const root =
       document.getElementById('root') ||
-      document.getElementById('__next') ||
       (document.querySelector('#root') as HTMLElement | null);
     if (root) {
       root.style.height = '100%';
-      root.style.backgroundColor = '#0a0a0a';
+      root.style.backgroundColor = colors.desk;
     }
-  }, []);
+    // NativeWind class dark mode
+    if (theme === 'dark') html.classList.add('dark');
+    else html.classList.remove('dark');
+  }, [colors.desk, theme]);
 
   useEffect(() => {
     checkSession();
   }, [checkSession]);
 
+  /**
+   * Master routing — logout + bounce fix:
+   * - Unauth outside (auth) → login
+   * - Auth on (auth)/index only → role home
+   * - Shared routes (edit-profile, settings) always allowed when auth
+   * - Do NOT force-redirect when already inside correct role area OR shared roots
+   */
   useEffect(() => {
     if (isLoading) return;
 
-    const root = segments[0];
+    const root = segments[0] as string | undefined;
     const inAuth = root === '(auth)';
     const inUser = root === '(tabs-user)';
     const inCollector = root === '(tabs-collector)';
     const inAdmin = root === 'admin';
+    const isShared = !!root && SHARED_ROOTS.has(root);
+    const isIndex = !root || root === 'index';
 
     if (!isAuthenticated || !user) {
       if (root && !inAuth && root !== 'index') {
@@ -80,48 +112,56 @@ export default function RootLayout() {
       return;
     }
 
-    if (user.role === 'collector' && !inCollector) {
+    // Authenticated: only redirect FROM auth/index — never bounce shared screens
+    if (inAuth || isIndex) {
+      router.replace(homeForRole(user.role));
+      return;
+    }
+
+    // Already on shared screen (edit-profile etc.) — allow
+    if (isShared) return;
+
+    // Soft role guard: only if user landed on the WRONG role group
+    if (user.role === 'collector' && (inUser || inAdmin)) {
       router.replace('/(tabs-collector)/dashboard');
-    } else if (user.role === 'user' && !inUser) {
+    } else if (user.role === 'user' && (inCollector || inAdmin)) {
       router.replace('/(tabs-user)/home');
-    } else if (user.role === 'admin' && !inAdmin) {
+    } else if (user.role === 'admin' && (inUser || inCollector)) {
       router.replace('/admin/dashboard');
-    } else if (inAuth || root === 'index' || !root) {
-      if (user.role === 'collector') router.replace('/(tabs-collector)/dashboard');
-      else if (user.role === 'admin') router.replace('/admin/dashboard');
-      else router.replace('/(tabs-user)/home');
     }
   }, [isAuthenticated, user, isLoading, segments, router]);
 
   const loadingScreen = (
-    <View style={styles.loading}>
-      <Text style={styles.brand}>BinGo!</Text>
-      <Text style={styles.sub}>Eco-Smart Palembang</Text>
-      <ActivityIndicator color="#10B981" />
+    <View style={[styles.loading, { backgroundColor: colors.bg }]}>
+      <Text style={[styles.brand, { color: colors.text }]}>BinGo!</Text>
+      <Text style={[styles.sub, { color: colors.mint }]}>Eco-Smart Palembang</Text>
+      <ActivityIndicator color={colors.mint} />
     </View>
   );
 
   const appContent = (
-    <View style={styles.fill}>
-      {isLoading ? loadingScreen : <AppStack />}
+    <View style={[styles.fill, { backgroundColor: colors.bg }]}>
+      {isLoading ? loadingScreen : <AppStack bg={colors.bg} />}
     </View>
   );
 
   if (Platform.OS === 'web') {
     return (
       <>
-        <StatusBar style="light" />
-        <View style={styles.webShell}>
-          <View style={styles.phoneFrame}>{appContent}</View>
-        </View>
+        <StatusBar style={theme === 'dark' ? 'light' : 'dark'} />
+        <AndroidPhoneFrame screenBg={colors.bg} deskBg={colors.desk}>
+          {appContent}
+        </AndroidPhoneFrame>
       </>
     );
   }
 
   return (
     <>
-      <StatusBar style="light" />
-      <View style={styles.nativeRoot}>{appContent}</View>
+      <StatusBar style={theme === 'dark' ? 'light' : 'dark'} />
+      <View style={[styles.nativeRoot, { backgroundColor: colors.bg }]}>
+        {appContent}
+      </View>
     </>
   );
 }
@@ -131,45 +171,22 @@ const styles = StyleSheet.create({
     flex: 1,
     width: '100%',
     height: '100%',
-    backgroundColor: '#001a0e',
-  },
-  webShell: {
-    flex: 1,
-    width: '100%',
-    height: '100%',
-    backgroundColor: '#0a0a0a',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  phoneFrame: {
-    width: 390,
-    height: 844,
-    backgroundColor: '#001a0e',
-    borderRadius: 40,
-    borderWidth: 12,
-    borderColor: '#1f2937',
-    overflow: 'hidden',
-    position: 'relative',
   },
   nativeRoot: {
     flex: 1,
-    backgroundColor: '#001a0e',
   },
   loading: {
     flex: 1,
     width: '100%',
     height: '100%',
-    backgroundColor: '#001a0e',
     alignItems: 'center',
     justifyContent: 'center',
   },
   brand: {
-    color: '#ffffff',
     fontSize: 28,
     fontWeight: '700',
   },
   sub: {
-    color: '#10B981',
     fontSize: 13,
     marginTop: 8,
     marginBottom: 20,

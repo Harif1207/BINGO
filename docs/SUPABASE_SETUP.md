@@ -96,28 +96,45 @@ npm start -- --clear
 
 ---
 
-## Langkah 5 — Atur Email Confirmation (Opsional)
+## Langkah 5 — Email confirmation (link verifikasi)
 
-Secara default Supabase meminta konfirmasi email saat daftar.
+Supabase Auth mengirim **link konfirmasi email** (bukan OTP angka), kecuali Anda aktifkan Email OTP di Auth settings.
 
-**Untuk development (tanpa konfirmasi email):**
-1. Dashboard → **Authentication** → **Providers** → **Email**
-2. Matikan **Confirm email**
-3. Save
+**Agar warga bisa daftar + terima link verifikasi:**
+1. Dashboard → **Authentication** → **Providers** → **Email** → biarkan **Confirm email** ON
+2. **Authentication** → **URL Configuration**:
+   - Site URL: `http://localhost:8081` (dev) atau URL production
+   - Redirect URLs: tambahkan `http://localhost:8081/**` dan deep link Expo jika ada
+3. Cek folder spam; di plan free, email bisa delay beberapa menit
+4. Setelah klik link di email → kembali ke app → **Masuk**
 
-**Untuk production:** biarkan aktif, user harus klik link di email sebelum bisa login.
+**Dev cepat (tanpa email):** matikan Confirm email — langsung bisa login setelah register.
+
+---
+
+## Akun petugas & admin (hanya via database)
+
+Warga daftar dari app. **Petugas/admin TIDAK bisa self-register** — dibuat di DB:
+
+1. Jalankan `supabase/migrations/004_admin_role_staff_rls.sql`
+2. Lalu salah satu:
+   - SQL: `supabase/seed_staff.sql`, atau
+   - CLI: `node scripts/seed-staff.mjs`
+
+| Email | Password | Role |
+|-------|----------|------|
+| admin@bingo.palembang | BingoAdmin2026! | admin |
+| petugas1@bingo.palembang | BingoPetugas2026! | collector |
+| petugas2@bingo.palembang | BingoPetugas2026! | collector |
 
 ---
 
 ## Langkah 6 — Test Login & Register
 
 1. Jalankan app: `npm start`
-2. Buka di emulator / Expo Go
-3. **Daftar** akun baru:
-   - Pilih role **Warga** atau **Petugas**
-   - Isi nama, email, password (min. 6 karakter)
-4. Setelah daftar, cek di Supabase:
-   - **Authentication** → **Users** → user baru muncul
+2. **Daftar** akun warga (hanya warga)
+3. Konfirmasi email (jika Confirm email ON), lalu login
+4. Login petugas/admin dengan akun seed di atas
    - **Table Editor** → `profiles` → profil otomatis terbuat
 
 ---

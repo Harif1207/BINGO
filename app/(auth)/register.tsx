@@ -7,22 +7,49 @@ import {
   Platform,
   TouchableOpacity,
   TextInput,
-  Alert,
+  type TextInputProps,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import {
-  Mail,
-  Lock,
-  User as UserIcon,
-  Truck,
-  Leaf,
-} from 'lucide-react-native';
-import { Button, GlassCard, StatusBadge } from '@/components';
+import { Mail, Lock, User as UserIcon, Leaf } from 'lucide-react-native';
+import { Button, GlassCard, StatusBadge, NoticeBanner } from '@/components';
 import { useAuthStore } from '@/stores/authStore';
-import { UserRole } from '@/types';
+import { useRequireOnboardingDone } from '@/lib/onboarding';
 
+/** Stable outside the screen — defining inside remounts TextInput on every keystroke. */
+function AuthField({
+  label,
+  error,
+  icon,
+  ...inputProps
+}: {
+  label: string;
+  error?: string;
+  icon: React.ReactNode;
+} & TextInputProps) {
+  return (
+    <View className="mb-3">
+      <Text className="text-secondary-300 text-sm font-medium mb-2">{label}</Text>
+      <View
+        className={`flex-row items-center rounded-xl px-4 py-3 border bg-forest-surface ${
+          error ? 'border-danger' : 'border-forest-border'
+        }`}
+      >
+        {icon}
+        <TextInput
+          className="flex-1 ml-3 text-white text-base"
+          placeholderTextColor="#6B7280"
+          {...inputProps}
+        />
+      </View>
+      {!!error && <Text className="text-danger text-xs mt-1 ml-1">{error}</Text>}
+    </View>
+  );
+}
+
+/** Public signup always creates warga. Petugas/admin are provisioned separately. */
 export default function RegisterScreen() {
+  const onboardingReady = useRequireOnboardingDone();
   const router = useRouter();
   const register = useAuthStore((state) => state.register);
   const logout = useAuthStore((state) => state.logout);
@@ -32,13 +59,19 @@ export default function RegisterScreen() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [selectedRole, setSelectedRole] = useState<UserRole>('user');
   const [isLoading, setIsLoading] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [errors, setErrors] = useState({
     name: '',
     email: '',
     password: '',
   });
+
+  if (!onboardingReady) {
+    return (
+      <SafeAreaView style={{ flex: 1, backgroundColor: '#001a0e' }} />
+    );
+  }
 
   const validateForm = () => {
     let valid = true;
@@ -69,64 +102,25 @@ export default function RegisterScreen() {
 
   const handleRegister = async () => {
     clearError();
+    setNotice(null);
     if (!validateForm()) return;
-    if (selectedRole !== 'user' && selectedRole !== 'collector') {
-      Alert.alert('Role', 'Pilih Warga atau Petugas');
-      return;
-    }
 
     setIsLoading(true);
     try {
-      await register(name.trim(), email.trim(), password, selectedRole);
-      // Spec: after signup, go to login (fresh session via login screen)
+      await register(name.trim(), email.trim(), password);
       await logout();
-      Alert.alert(
-        'Registrasi berhasil',
-        'Akun dibuat. Silakan masuk dengan email dan password Anda.',
-        [{ text: 'OK', onPress: () => router.replace('/(auth)/login') }]
-      );
       router.replace('/(auth)/login');
     } catch (error) {
       const message =
         error instanceof Error ? error.message : 'Registrasi gagal';
+      setNotice(message);
       if (message.toLowerCase().includes('konfirmasi')) {
-        Alert.alert('Konfirmasi Email', message, [
-          { text: 'OK', onPress: () => router.replace('/(auth)/login') },
-        ]);
+        router.replace('/(auth)/login');
       }
-      // Other errors shown via authError / StatusBadge
     } finally {
       setIsLoading(false);
     }
   };
-
-  const Field = ({
-    label,
-    error,
-    icon,
-    ...inputProps
-  }: {
-    label: string;
-    error?: string;
-    icon: React.ReactNode;
-  } & React.ComponentProps<typeof TextInput>) => (
-    <View className="mb-3">
-      <Text className="text-secondary-300 text-sm font-medium mb-2">{label}</Text>
-      <View
-        className={`flex-row items-center rounded-xl px-4 py-3 border bg-forest-surface ${
-          error ? 'border-danger' : 'border-forest-border'
-        }`}
-      >
-        {icon}
-        <TextInput
-          className="flex-1 ml-3 text-white text-base"
-          placeholderTextColor="#6B7280"
-          {...inputProps}
-        />
-      </View>
-      {!!error && <Text className="text-danger text-xs mt-1 ml-1">{error}</Text>}
-    </View>
-  );
 
   return (
     <SafeAreaView
@@ -134,7 +128,7 @@ export default function RegisterScreen() {
       className="flex-1 bg-forest-bg"
     >
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={{ flex: 1, backgroundColor: '#001a0e' }}
         className="flex-1"
       >
@@ -150,63 +144,19 @@ export default function RegisterScreen() {
             </View>
             <Text className="text-white text-3xl font-bold">Buat Akun</Text>
             <Text className="text-secondary-400 text-sm mt-2 text-center">
-              Bergabung dengan ekosistem BinGo! Palembang
+              Daftar sebagai warga · role petugas/admin dari admin
             </Text>
           </View>
 
           <GlassCard padding="lg" className="mb-8">
-            <Text className="text-secondary-300 text-xs font-semibold uppercase tracking-widest mb-3">
-              Daftar sebagai
-            </Text>
-            <View className="flex-row gap-3 mb-5">
-              <TouchableOpacity
-                className={`flex-1 py-4 rounded-xl border items-center ${
-                  selectedRole === 'user'
-                    ? 'bg-mint-subtle border-mint'
-                    : 'bg-forest-surface/60 border-forest-border'
-                }`}
-                onPress={() => setSelectedRole('user')}
-                activeOpacity={0.85}
-              >
-                <UserIcon
-                  size={22}
-                  color={selectedRole === 'user' ? '#34D399' : '#9CA3AF'}
-                />
-                <Text
-                  className={`mt-2 font-semibold text-sm ${
-                    selectedRole === 'user' ? 'text-mint-bright' : 'text-secondary-400'
-                  }`}
-                >
-                  Warga
-                </Text>
-              </TouchableOpacity>
+            <NoticeBanner
+              visible={!!notice}
+              message={notice || ''}
+              variant="error"
+              onDismiss={() => setNotice(null)}
+            />
 
-              <TouchableOpacity
-                className={`flex-1 py-4 rounded-xl border items-center ${
-                  selectedRole === 'collector'
-                    ? 'bg-mint-subtle border-mint'
-                    : 'bg-forest-surface/60 border-forest-border'
-                }`}
-                onPress={() => setSelectedRole('collector')}
-                activeOpacity={0.85}
-              >
-                <Truck
-                  size={22}
-                  color={selectedRole === 'collector' ? '#34D399' : '#9CA3AF'}
-                />
-                <Text
-                  className={`mt-2 font-semibold text-sm ${
-                    selectedRole === 'collector'
-                      ? 'text-mint-bright'
-                      : 'text-secondary-400'
-                  }`}
-                >
-                  Petugas
-                </Text>
-              </TouchableOpacity>
-            </View>
-
-            <Field
+            <AuthField
               label="Nama Lengkap"
               error={errors.name}
               icon={<UserIcon size={18} color="#9CA3AF" />}
@@ -214,12 +164,11 @@ export default function RegisterScreen() {
               value={name}
               onChangeText={(t) => {
                 setName(t);
-                setErrors((p) => ({ ...p, name: '' }));
-                clearError();
+                if (errors.name) setErrors((p) => ({ ...p, name: '' }));
               }}
             />
 
-            <Field
+            <AuthField
               label="Email"
               error={errors.email}
               icon={<Mail size={18} color="#9CA3AF" />}
@@ -229,12 +178,11 @@ export default function RegisterScreen() {
               keyboardType="email-address"
               onChangeText={(t) => {
                 setEmail(t);
-                setErrors((p) => ({ ...p, email: '' }));
-                clearError();
+                if (errors.email) setErrors((p) => ({ ...p, email: '' }));
               }}
             />
 
-            <Field
+            <AuthField
               label="Password"
               error={errors.password}
               icon={<Lock size={18} color="#9CA3AF" />}
@@ -243,8 +191,7 @@ export default function RegisterScreen() {
               secureTextEntry
               onChangeText={(t) => {
                 setPassword(t);
-                setErrors((p) => ({ ...p, password: '' }));
-                clearError();
+                if (errors.password) setErrors((p) => ({ ...p, password: '' }));
               }}
             />
 

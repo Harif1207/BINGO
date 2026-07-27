@@ -1,4 +1,4 @@
-import { View } from 'react-native';
+import { View, type DimensionValue } from 'react-native';
 import SafeMotiView from './SafeMotiView';
 import Constants from 'expo-constants';
 
@@ -16,7 +16,13 @@ if (!isExpoGo) {
 }
 
 // Fallback Skeleton component
-const FallbackSkeleton = ({ width, height }: { width?: number | string; height?: number | string }) => (
+const FallbackSkeleton = ({
+  width = '100%' as DimensionValue,
+  height = 20 as DimensionValue,
+}: {
+  width?: DimensionValue;
+  height?: DimensionValue;
+}) => (
   <View 
     style={{ 
       width, 

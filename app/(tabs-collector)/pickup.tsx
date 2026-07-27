@@ -1,52 +1,8 @@
 import React, { useState, useEffect } from 'react';
-// Data dummy pickup request (untuk demo tab Pickup)
-const dummyPickupRequests = [
-  {
-    id: 'pickup-uigm',
-    userId: 'user-uigm',
-    userName: 'UIGM',
-    location: { latitude: -2.962500, longitude: 104.740200 },
-    address: 'UIGM, Jl. Jendral Sudirman No.1',
-    wasteType: 'organic',
-    estimatedWeight: 2.5,
-    status: 'pending',
-    createdAt: new Date(),
-    priority: 'medium',
-  },
-  {
-    id: 'pickup-mdp',
-    userId: 'user-mdp',
-    userName: 'MDP',
-    location: { latitude: -2.962679, longitude: 104.740309 },
-    address: 'MDP, Jl. Lingkaran 1, Dekat UIGM',
-    wasteType: 'recyclable',
-    estimatedWeight: 1.2,
-    status: 'assigned',
-    createdAt: new Date(),
-    priority: 'high',
-    collectorId: 'collector-1',
-    collectorName: 'Sopir Demo',
-  },
-  {
-    id: 'pickup-mts',
-    userId: 'user-mts',
-    userName: 'MTSN Palembang',
-    location: { latitude: -2.962800, longitude: 104.740500 },
-    address: 'MTSN Palembang, Jl. Merdeka No.5',
-    wasteType: 'hazardous',
-    estimatedWeight: 0.8,
-    status: 'completed',
-    createdAt: new Date(Date.now() - 86400000),
-    priority: 'low',
-    completedAt: new Date(Date.now() - 86000000),
-    bingoPointsAwarded: 10,
-  },
-];
 import {
   View,
   Text,
   ScrollView,
-  TouchableOpacity,
   Alert,
   Image,
   ActivityIndicator,
@@ -56,12 +12,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Camera, CheckCircle, MapPin, Clock, AlertCircle } from 'lucide-react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { Button, Card } from '@/components';
-// ...existing code...
 import { useBinStore } from '@/stores/binStore';
 import { useAuthStore } from '@/stores/authStore';
-import { Task, PhotoVerification } from '@/types';
-
+import { Task, PhotoVerification, PickupRequest } from '@/types';
 import { useTaskStore } from '@/stores/taskStore';
+
 export default function PickupScreen() {
   const router = useRouter();
   const params = useLocalSearchParams();
@@ -72,7 +27,6 @@ export default function PickupScreen() {
   const updateTask = useTaskStore((state) => state.updateTask);
   const updatePickupRequest = useTaskStore((state) => state.updatePickupRequest);
   const emptyBin = useBinStore((state) => state.emptyBin);
-  const addBingoPoints = useAuthStore((state) => state.addBingoPoints);
 
   const [task, setTask] = useState<Task | null>(null);
   const [beforePhoto, setBeforePhoto] = useState<string | null>(null);
@@ -80,20 +34,12 @@ export default function PickupScreen() {
   const [isCompleting, setIsCompleting] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
 
-  // Inject data dummy ke store jika kosong (hanya untuk demo/development)
-  const addPickupRequest = useTaskStore((state) => state.addPickupRequest);
-  useEffect(() => {
-    if (pickupRequests.length === 0) {
-      dummyPickupRequests.forEach((p) => addPickupRequest(p));
-    }
-  }, []);
-
   // Handler untuk Ambil Pickup: assign ke collector dan buat task baru di dashboard
   const addTask = useTaskStore((state) => state.addTask);
   const assignPickupToCollector = useTaskStore((state) => state.assignPickupToCollector);
   const user = useAuthStore((state) => state.user);
 
-  const handleAmbilPickup = (req) => {
+  const handleAmbilPickup = (req: PickupRequest) => {
     if (!user) return;
     
     Alert.alert(
@@ -111,10 +57,10 @@ export default function PickupScreen() {
             // Buat task baru jika belum ada
             const existingTask = tasks.find((t) => t.pickupRequest && t.pickupRequest.id === req.id);
             if (!existingTask) {
-              const newTask = {
+              const newTask: Task = {
                 id: `task-${req.id}`,
                 type: 'pickup-request' as const,
-                location: req.location,
+                location: req.location ?? { latitude: 0, longitude: 0 },
                 address: req.address,
                 description: `Pickup sampah ${req.wasteType} dari ${req.userName}`,
                 priority: req.priority,
@@ -309,7 +255,7 @@ export default function PickupScreen() {
   }, [taskId, tasks]);
 
   // Function untuk mengambil foto
-  const takePhoto = async (type: 'before' | 'after') => {
+  const handleTakePhoto = async (type: 'before' | 'after') => {
     try {
       const { status } = await ImagePicker.requestCameraPermissionsAsync();
       

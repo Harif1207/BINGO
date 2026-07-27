@@ -5,7 +5,16 @@
 -- =============================================================================
 
 -- ---------- ENUMS ----------
-DO $$ BEGIN CREATE TYPE user_role AS ENUM ('user', 'collector'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN CREATE TYPE user_role AS ENUM ('user', 'collector', 'admin'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_enum e
+    JOIN pg_type t ON e.enumtypid = t.oid
+    WHERE t.typname = 'user_role' AND e.enumlabel = 'admin'
+  ) THEN
+    ALTER TYPE user_role ADD VALUE 'admin';
+  END IF;
+END $$;
 DO $$ BEGIN CREATE TYPE waste_type AS ENUM ('organic', 'recyclable', 'hazardous', 'general'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 DO $$ BEGIN CREATE TYPE bin_type AS ENUM ('public', 'residential'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 DO $$ BEGIN CREATE TYPE bin_status AS ENUM ('active', 'maintenance', 'full'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
@@ -32,12 +41,13 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
 BEGIN
+  -- Publik signup SELALU warga. Petugas/admin hanya lewat seed SQL / Dashboard.
   INSERT INTO public.profiles (id, name, email, role)
   VALUES (
     NEW.id,
     COALESCE(NEW.raw_user_meta_data->>'name', split_part(NEW.email, '@', 1)),
     NEW.email,
-    COALESCE((NEW.raw_user_meta_data->>'role')::user_role, 'user')
+    'user'
   )
   ON CONFLICT (id) DO NOTHING;
   RETURN NEW;
