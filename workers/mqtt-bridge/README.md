@@ -1,110 +1,71 @@
-# BinGo! MQTT → Supabase Bridge (FASE 2)
-
-Worker Node.js yang menjadi **jantung** sistem IoT:
+# BinGo! MQTT → Supabase Bridge (Production IoT)
 
 ```
-ESP32 (sensor) ──MQTT──► HiveMQ Cloud ──subscribe──► Worker ini ──UPDATE──► Supabase smart_bins
-                                                              │
-                                                              ▼
-                                                    Trigger DB (fill ≥ 90%)
-                                                              │
-                                                              ▼
-                                                         INSERT tasks
+ESP32 (VL53L0X + SIM800L)
+   │  MQTT  bingo/sensor/bin-001/status
+   │  { tinggi_sampah_cm, persentase }
+   ▼
+broker.hivemq.com:1883
+   │
+   ▼
+workers/mqtt-bridge (Node.js)
+   │  UPDATE smart_bins.fill_level
+   ▼
+Supabase Realtime  →  React Native binStore.subscribeToBins()
 ```
 
----
-
-## Prasyarat
-
-1. Project Supabase sudah jalan + migration `001` + seed
-2. Jalankan juga `002_auto_task_on_bin_full.sql` di SQL Editor
-3. Akun **HiveMQ Cloud** (gratis) atau EMQX Cloud
+Firmware: `hardware/bingo_iot_production/bingo_iot_production.ino`  
+Kalibrasi tong: **35 cm**, batas aman **5 cm**, max payload **30 cm**.
 
 ---
 
-## Setup HiveMQ Cloud (5 menit)
+## Production gratis (tanpa laptop)
 
-1. Daftar di [https://www.hivemq.com/mqtt-cloud-broker/](https://www.hivemq.com/mqtt-cloud-broker/)
-2. Buat cluster gratis
-3. **Access Management** → buat credentials (`username` + `password`)
-4. Catat **Cluster URL** (contoh: `xxxxx.s1.eu.hivemq.cloud`)
-5. Port TLS: **8883** → URL lengkap: `mqtts://xxxxx.s1.eu.hivemq.cloud:8883`
+Deploy ke **Render Free** + keep-alive ping `/health` tiap 10 menit:
+
+→ Panduan lengkap: [`docs/DEPLOY_BRIDGE_RENDER.md`](../../docs/DEPLOY_BRIDGE_RENDER.md)  
+→ Blueprint: `render.yaml` di root repo
+
+Setelah live, **tidak perlu** `npm start` di laptop.
 
 ---
 
-## Setup Worker Lokal
+## Setup Bridge (lokal / demo sekali)
 
 ```bash
 cd workers/mqtt-bridge
 cp .env.example .env
-# isi MQTT_* dan SUPABASE_* (pakai SERVICE_ROLE key!)
+# Isi SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY (Settings → API → service_role)
+# + MQTT HiveMQ Cloud (mqtts://…:8883)
 npm install
 npm start
 ```
 
-Ambil **service_role** key dari: Supabase → Project Settings → API  
-⚠️ Key ini **hanya** untuk server worker — jangan masukkan ke app mobile / `.env` Expo.
+Log yang diharapkan: `Bridge siap — menunggu ESP32 / simulator…`  
+Health: `http://localhost:3000/health` → `{ "ok": true, "mqtt_connected": true }`
 
----
+### Uji tanpa hardware
 
-## Format Payload ESP32
-
-Topik: `bingo/bins/status`
-
-```json
-{
-  "bin_id": "bin-016",
-  "fill_level": 92,
-  "distance_cm": 6,
-  "battery_level": 78,
-  "temperature": 33.0
-}
-```
-
-| Field | Wajib | Keterangan |
-|-------|-------|------------|
-| `bin_id` | ✅ | Harus cocok dengan id di `smart_bins` (mis. `bin-016`) |
-| `fill_level` | ✅* | 0–100. *Atau kirim `distance_cm` saja |
-| `distance_cm` | ✅* | Jarak ultrasonik; bridge hitung fill jika fill_level kosong |
-| `battery_level` | ❌ | 0–100 |
-| `temperature` | ❌ | °C |
-
----
-
-## Uji tanpa ESP32 (Simulator)
-
-Terminal 1 — jalankan bridge:
+Terminal lain:
 
 ```bash
-npm start
+cd workers/mqtt-bridge
+BIN_ID=bin-001 PERSENTASE=92 npm run simulate
 ```
 
-Terminal 2 — kirim data palsu:
-
-```bash
-BIN_ID=bin-016 FILL_LEVEL=95 npm run simulate
-```
-
-Cek hasil:
-1. Log bridge: `Updated bin-016 (Pasar Cinde) → 95% [full]`
-2. Supabase **Table Editor** → `smart_bins` → fill_level berubah
-3. Tabel `tasks` → baris baru `smart-bin-alert` (dari trigger)
+Cek: log bridge `→ 92% [full]` · Table Editor `smart_bins` · app map/realtime.
 
 ---
 
-## Deploy 24/7 ke Render.com
+## Flash ESP32
 
-1. Push repo ke GitHub
-2. [Render](https://render.com) → **New → Background Worker** (atau Web Service)
-3. Root Directory: `workers/mqtt-bridge`
-4. Build: `npm install`
-5. Start: `npm start`
-6. Tambahkan Environment Variables dari `.env`
-7. Deploy
+1. Arduino IDE → board **ESP32 Dev Module**
+2. Install library: TinyGSM, PubSubClient, Adafruit VL53L0X, ArduinoJson
+3. Buka `hardware/bingo_iot_production/bingo_iot_production.ino`
+4. Sesuaikan `BIN_ID`, `GPRS_APN` (operator SIM), pastikan MQTT = `broker.hivemq.com:1883`
+5. Upload · Serial Monitor **115200**
 
-Health check (jika Web Service): `GET /` → `{ "ok": true }`
-
-Alternatif: **Railway.app** — sama, set root ke `workers/mqtt-bridge`.
+Wiring ringkas: VL53L0X SDA21/SCL22 · SIM800L TX→GPIO16 RX→GPIO17 (supply 4V terpisah!).
 
 ---
 
@@ -112,19 +73,10 @@ Alternatif: **Railway.app** — sama, set root ke `workers/mqtt-bridge`.
 
 | Gejala | Cek |
 |--------|-----|
-| `Missing env` | File `.env` belum diisi |
-| MQTT reconnect terus | URL `mqtts://`, port 8883, username/password salah |
-| `Bin tidak ditemukan` | `bin_id` tidak ada di seed (pakai `bin-001` … `bin-030`) |
-| Update OK tapi task tidak muncul | Belum run migration `002_auto_task_on_bin_full.sql` |
-| `permission denied` Supabase | Pakai **service_role**, bukan anon key |
+| Missing SUPABASE_* | `.env` belum diisi service_role |
+| Bin tidak ditemukan | `BIN_ID` harus ada di seed (`bin-001` …) |
+| App tidak live | Pastikan realtime publication `smart_bins` + `subscribeToBins()` |
+| GPRS gagal | APN, antena, power SIM800L ≥2A peak |
+| VL53L0X error | Wiring I2C / 3V3 |
 
----
-
-## File terkait
-
-| File | Fungsi |
-|------|--------|
-| `src/index.js` | Worker utama |
-| `src/simulate-esp32.js` | Uji payload tanpa hardware |
-| `../../supabase/migrations/002_auto_task_on_bin_full.sql` | Trigger auto-task |
-| `../../hardware/esp32_bingo_mqtt.ino` | Sketsa Arduino ESP32 (FASE 1) |
+⚠️ `SUPABASE_SERVICE_ROLE_KEY` hanya untuk worker — jangan masukkan ke Expo / APK.

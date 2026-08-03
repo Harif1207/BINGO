@@ -1,37 +1,39 @@
 /**
- * Simulator ESP32 — kirim payload palsu ke MQTT (tanpa hardware).
- * Berguna untuk uji bridge sebelum ESP32 fisik siap.
+ * Simulator ESP32 — uji bridge tanpa hardware (payload production).
  *
  * Usage:
  *   npm run simulate
- *   BIN_ID=bin-016 FILL_LEVEL=95 npm run simulate
+ *   BIN_ID=bin-001 PERSENTASE=57 npm run simulate
  */
 
 import 'dotenv/config';
 import mqtt from 'mqtt';
 
 const {
-  MQTT_BROKER_URL,
+  MQTT_BROKER_URL = 'mqtt://broker.hivemq.com:1883',
   MQTT_USERNAME,
   MQTT_PASSWORD,
-  MQTT_TOPIC = 'bingo/bins/status',
+  BIN_HEIGHT_CM = '35',
+  SAFE_MARGIN_CM = '5',
 } = process.env;
 
-const binId = process.env.BIN_ID || 'bin-016';
-const fillLevel = Number(process.env.FILL_LEVEL ?? 92);
+const binId = process.env.BIN_ID || 'bin-001';
+const binHeight = Number(BIN_HEIGHT_CM) || 35;
+const safeMargin = Number(SAFE_MARGIN_CM) || 5;
+const maxPayload = Math.max(1, binHeight - safeMargin);
 
-if (!MQTT_BROKER_URL) {
-  console.error('Set MQTT_BROKER_URL di .env');
-  process.exit(1);
-}
+const persentase = Number(process.env.PERSENTASE ?? process.env.FILL_LEVEL ?? 57);
+const tinggiSampahCm = Math.round((persentase / 100) * maxPayload * 10) / 10;
+const jarakCm = Math.round((binHeight - tinggiSampahCm) * 10) / 10;
+
+const topic = `bingo/sensor/${binId}/status`;
 
 const payload = {
+  tinggi_sampah_cm: tinggiSampahCm,
+  persentase: Math.max(0, Math.min(100, Math.round(persentase))),
+  jarak_cm: jarakCm,
   bin_id: binId,
-  fill_level: fillLevel,
-  distance_cm: Math.round(80 * (1 - fillLevel / 100)),
-  battery_level: 78,
-  temperature: 33.0,
-  ts: new Date().toISOString(),
+  tinggi_tong_cm: binHeight,
 };
 
 const client = mqtt.connect(MQTT_BROKER_URL, {
@@ -41,11 +43,12 @@ const client = mqtt.connect(MQTT_BROKER_URL, {
 });
 
 client.on('connect', () => {
-  console.log('Connected. Publishing to', MQTT_TOPIC);
+  console.log('Connected →', MQTT_BROKER_URL);
+  console.log('Topic     →', topic);
   console.log(JSON.stringify(payload, null, 2));
-  client.publish(MQTT_TOPIC, JSON.stringify(payload), { qos: 1 }, (err) => {
+  client.publish(topic, JSON.stringify(payload), { qos: 1 }, (err) => {
     if (err) console.error('Publish error:', err.message);
-    else console.log('Published OK');
+    else console.log('Published OK — cek bridge log & Table Editor smart_bins');
     client.end();
   });
 });
