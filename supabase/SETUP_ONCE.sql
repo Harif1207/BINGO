@@ -125,22 +125,41 @@ ALTER TABLE public.tasks ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS "Users can view own profile" ON public.profiles;
 DROP POLICY IF EXISTS "Collectors can view all profiles" ON public.profiles;
+DROP POLICY IF EXISTS "Staff can view all profiles" ON public.profiles;
 DROP POLICY IF EXISTS "Users can update own profile" ON public.profiles;
 DROP POLICY IF EXISTS "Authenticated users can view bins" ON public.smart_bins;
 DROP POLICY IF EXISTS "Collectors can update bins" ON public.smart_bins;
+DROP POLICY IF EXISTS "Staff can update bins" ON public.smart_bins;
 DROP POLICY IF EXISTS "Users can create own pickup requests" ON public.pickup_requests;
 DROP POLICY IF EXISTS "Users can view own pickup requests" ON public.pickup_requests;
 DROP POLICY IF EXISTS "Collectors can view all pickup requests" ON public.pickup_requests;
+DROP POLICY IF EXISTS "Staff can view all pickup requests" ON public.pickup_requests;
 DROP POLICY IF EXISTS "Collectors can update pickup requests" ON public.pickup_requests;
+DROP POLICY IF EXISTS "Staff can update pickup requests" ON public.pickup_requests;
 DROP POLICY IF EXISTS "Collectors can manage tasks" ON public.tasks;
+DROP POLICY IF EXISTS "Staff can manage tasks" ON public.tasks;
 DROP POLICY IF EXISTS "Users can view tasks from own requests" ON public.tasks;
+
+CREATE OR REPLACE FUNCTION public.current_profile_role()
+RETURNS public.user_role
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT role FROM public.profiles WHERE id = auth.uid() LIMIT 1;
+$$;
+
+REVOKE ALL ON FUNCTION public.current_profile_role() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.current_profile_role() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.current_profile_role() TO anon;
 
 CREATE POLICY "Users can view own profile"
   ON public.profiles FOR SELECT USING (auth.uid() = id);
 
-CREATE POLICY "Collectors can view all profiles"
+CREATE POLICY "Staff can view all profiles"
   ON public.profiles FOR SELECT
-  USING (EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND role = 'collector'));
+  USING (public.current_profile_role() IN ('collector', 'admin'));
 
 CREATE POLICY "Users can update own profile"
   ON public.profiles FOR UPDATE USING (auth.uid() = id);
@@ -148,9 +167,9 @@ CREATE POLICY "Users can update own profile"
 CREATE POLICY "Authenticated users can view bins"
   ON public.smart_bins FOR SELECT TO authenticated USING (true);
 
-CREATE POLICY "Collectors can update bins"
+CREATE POLICY "Staff can update bins"
   ON public.smart_bins FOR UPDATE TO authenticated
-  USING (EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND role = 'collector'));
+  USING (public.current_profile_role() IN ('collector', 'admin'));
 
 CREATE POLICY "Users can create own pickup requests"
   ON public.pickup_requests FOR INSERT TO authenticated WITH CHECK (auth.uid() = user_id);
@@ -158,17 +177,17 @@ CREATE POLICY "Users can create own pickup requests"
 CREATE POLICY "Users can view own pickup requests"
   ON public.pickup_requests FOR SELECT TO authenticated USING (auth.uid() = user_id);
 
-CREATE POLICY "Collectors can view all pickup requests"
+CREATE POLICY "Staff can view all pickup requests"
   ON public.pickup_requests FOR SELECT TO authenticated
-  USING (EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND role = 'collector'));
+  USING (public.current_profile_role() IN ('collector', 'admin'));
 
-CREATE POLICY "Collectors can update pickup requests"
+CREATE POLICY "Staff can update pickup requests"
   ON public.pickup_requests FOR UPDATE TO authenticated
-  USING (EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND role = 'collector'));
+  USING (public.current_profile_role() IN ('collector', 'admin'));
 
-CREATE POLICY "Collectors can manage tasks"
+CREATE POLICY "Staff can manage tasks"
   ON public.tasks FOR ALL TO authenticated
-  USING (EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND role = 'collector'));
+  USING (public.current_profile_role() IN ('collector', 'admin'));
 
 CREATE POLICY "Users can view tasks from own requests"
   ON public.tasks FOR SELECT TO authenticated

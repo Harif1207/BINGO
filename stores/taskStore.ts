@@ -17,6 +17,7 @@ interface TaskState {
   _channel: RealtimeChannel | null;
 
   fetchTasks: () => Promise<void>;
+  fetchMyPickupRequests: () => Promise<void>;
   subscribeToTasks: () => void;
   unsubscribeFromTasks: () => void;
   acceptTask: (taskId: string) => Promise<void>;
@@ -114,6 +115,61 @@ export const useTaskStore = create<TaskState>((set, get) => ({
     }
   },
 
+  fetchMyPickupRequests: async () => {
+    if (!isSupabaseConfigured) {
+      set({ error: 'Supabase belum dikonfigurasi', isLoading: false });
+      return;
+    }
+
+    set({ isLoading: true, error: null });
+
+    try {
+      const {
+        data: { user },
+        error: authError,
+      } = await supabase.auth.getUser();
+
+      if (authError || !user) {
+        throw new Error('Anda harus login');
+      }
+
+      const { data, error } = await supabase
+        .from('pickup_requests')
+        .select('*')
+        .eq('user_id', user.id)
+        .order('created_at', { ascending: false });
+
+      if (error) throw error;
+
+      const pickupRequests: PickupRequest[] = (data ?? []).map((row) => ({
+        id: row.id,
+        userId: row.user_id,
+        userName: row.user_name,
+        location: {
+          latitude: row.latitude,
+          longitude: row.longitude,
+          address: row.address,
+        },
+        address: row.address,
+        wasteType: row.waste_type as PickupRequest['wasteType'],
+        estimatedWeight: Number(row.estimated_weight),
+        status: row.status as PickupRequest['status'],
+        priority: row.priority,
+        collectorId: row.collector_id ?? undefined,
+        collectorName: row.collector_name ?? undefined,
+        createdAt: new Date(row.created_at),
+        completedAt: row.completed_at ? new Date(row.completed_at) : undefined,
+      }));
+
+      set({ pickupRequests, isLoading: false, error: null });
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Gagal memuat riwayat pickup';
+      console.error('[TaskStore] fetchMyPickupRequests:', message);
+      set({ error: message, isLoading: false });
+    }
+  },
+
   subscribeToTasks: () => {
     if (!isSupabaseConfigured || get()._channel) return;
 
@@ -179,7 +235,10 @@ export const useTaskStore = create<TaskState>((set, get) => ({
     try {
       const { data, error } = await supabase
         .from('tasks')
-        .update({ status: 'in-progress' })
+        .update({
+          status: 'in-progress',
+          accepted_at: new Date().toISOString(),
+        } as never)
         .eq('id', taskId)
         .eq('status', 'new')
         .select('*')
@@ -367,21 +426,14 @@ export const useTaskStore = create<TaskState>((set, get) => ({
       throw new Error(error?.message || 'Gagal membuat pickup request');
     }
 
-    // Also create a collector task row
+    // Task row dibuat oleh trigger DB (SECURITY DEFINER) — warga tidak INSERT tasks
+    // (RLS staff-only). Ambil task terkait jika sudah muncul.
     const { data: taskRow } = await supabase
       .from('tasks')
-      .insert({
-        type: 'pickup-request',
-        pickup_request_id: data.id,
-        latitude: input.latitude,
-        longitude: input.longitude,
-        address: input.address,
-        description: `Pickup ${input.wasteType} · tinggi volume ${cm} cm`,
-        priority,
-        status: 'new',
-      })
       .select('*')
-      .single();
+      .eq('pickup_request_id', data.id)
+      .eq('type', 'pickup-request')
+      .maybeSingle();
 
     const request: PickupRequest = {
       id: data.id,
@@ -402,10 +454,10 @@ export const useTaskStore = create<TaskState>((set, get) => ({
 
     set((s) => ({
       pickupRequests: [request, ...s.pickupRequests],
-      tasks: taskRow
-        ? [mapRowToTask(taskRow), ...s.tasks]
-        : s.tasks,
-      newRequestsCount: s.newRequestsCount + 1,
+      tasks: taskRow ? [mapRowToTask(taskRow), ...s.tasks] : s.tasks,
+      newRequestsCount: taskRow
+        ? s.newRequestsCount + 1
+        : s.newRequestsCount,
       error: null,
     }));
 

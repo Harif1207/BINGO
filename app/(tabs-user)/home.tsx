@@ -95,8 +95,11 @@ export default function UserHomeScreen() {
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await new Promise((r) => setTimeout(r, 350));
-    setRefreshing(false);
+    try {
+      await useTaskStore.getState().fetchMyPickupRequests();
+    } finally {
+      setRefreshing(false);
+    }
   };
 
   const cardBg = theme === 'dark' ? c.surface : '#ffffff';

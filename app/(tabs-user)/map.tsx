@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -6,22 +6,17 @@ import {
   TouchableOpacity,
   Platform,
   StyleSheet,
+  ScrollView,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Location from 'expo-location';
-import { Radio, Map as MapIcon, Plus } from 'lucide-react-native';
-/**
- * Platform-safe maps: Metro resolves MapViewWrapper.native.tsx (real
- * react-native-maps) on iOS/Android and MapViewWrapper.web.tsx on web.
- * Never import react-native-maps directly in this file — it crashes Expo web.
- */
-import { MapViewWrapper, Marker, BinMarkerCard, NoticeBanner } from '@/components';
+import { Radio, Plus, Trash2 } from 'lucide-react-native';
+import { NoticeBanner, MapViewWrapper } from '@/components';
 import { useBinStore } from '@/stores/binStore';
 import { useThemeStore, getThemeColors } from '@/stores/themeStore';
 import { useLanguageStore } from '@/stores/languageStore';
 import { SmartBin } from '@/types';
 import { PALEMBANG_CENTER } from '@/constants/palembangLocations';
-import { getBinMarkerColor } from '@/utils/binHelpers';
 import RequestPickupModal from './RequestPickupModal';
 
 function markerColor(fillLevel: number) {
@@ -30,7 +25,10 @@ function markerColor(fillLevel: number) {
   return '#2ECC71';
 }
 
-/** Interactive Map — web fallback + native MapView with live bins */
+/**
+ * Peta tong — OpenStreetMap via MapViewWrapper (WebView + Leaflet).
+ * No Google Maps API key. Web shows APK-optimized placeholder.
+ */
 export default function UserMapScreen() {
   const bins = useBinStore((state) => state.bins);
   const isLoading = useBinStore((state) => state.isLoading);
@@ -51,212 +49,185 @@ export default function UserMapScreen() {
   useEffect(() => {
     fetchBins();
     subscribeToBins();
-    if (Platform.OS !== 'web') getLocation();
+    void getLocation();
   }, [fetchBins, subscribeToBins]);
 
   const getLocation = async () => {
     try {
       const { status } = await Location.requestForegroundPermissionsAsync();
       if (status !== 'granted') {
-        setLocNotice('Izin lokasi ditolak — memakai pusat Palembang.');
+        setLocNotice('Izin lokasi ditolak — peta memakai pusat Palembang.');
         return;
       }
       const loc = await Location.getCurrentPositionAsync({});
       setLocation(loc);
     } catch {
-      setLocNotice('Lokasi tidak tersedia — memakai pusat Palembang.');
+      if (Platform.OS !== 'web') {
+        setLocNotice('Lokasi tidak tersedia — memakai pusat Palembang.');
+      }
     }
   };
 
   const headerBorder =
     theme === 'dark' ? 'rgba(117, 160, 133, 0.28)' : 'rgba(25, 28, 29, 0.1)';
 
-  // —— WEB: elegant forest/light fallback (no react-native-maps) ——
-  if (Platform.OS === 'web') {
-    return (
-      <SafeAreaView style={[styles.root, { backgroundColor: c.bg }]} edges={['top']}>
-        <View
-          style={[
-            styles.webHeader,
-            { backgroundColor: c.bg, borderBottomColor: headerBorder },
-          ]}
-        >
-          <Text style={[styles.webTitle, { color: c.text }]}>{t('bins')}</Text>
-          <Text style={[styles.webSub, { color: c.textMuted }]}>
-            {bins.length} · Palembang
-          </Text>
-        </View>
-        <View style={styles.webBody}>
-          <View
-            style={[
-              styles.webCard,
-              {
-                backgroundColor: theme === 'dark' ? c.surface : '#ffffff',
-                borderColor: c.border,
-              },
-            ]}
-          >
-            <View
-              style={[
-                styles.webIconWrap,
-                {
-                  backgroundColor: theme === 'dark' ? 'rgba(46,204,113,0.12)' : c.card,
-                  borderColor: c.border,
-                },
-              ]}
-            >
-              <MapIcon size={36} color={theme === 'dark' ? '#6bfe9c' : '#001f11'} />
-            </View>
-            <Text style={[styles.webHeadline, { color: c.text }]}>
-              {t('mapOptimized')}
-            </Text>
-            <Text style={[styles.webCopy, { color: c.textMuted }]}>
-              {t('mapOpenNative')}
-            </Text>
-          </View>
+  const mapBins = useMemo(
+    () =>
+      bins.map((b) => ({
+        id: b.id,
+        name: b.name,
+        fillLevel: b.fillLevel,
+        status: b.status,
+        latitude: b.location.latitude,
+        longitude: b.location.longitude,
+        location: b.location,
+      })),
+    [bins]
+  );
 
-          <TouchableOpacity
-            style={styles.fab}
-            activeOpacity={0.9}
-            onPress={() => setShowPickup(true)}
-          >
-            <Plus size={20} color="#fff" />
-            <Text style={styles.fabText}>{t('requestPickup')}</Text>
-          </TouchableOpacity>
-        </View>
+  const sortedBins = useMemo(
+    () => [...bins].sort((a, b) => b.fillLevel - a.fillLevel),
+    [bins]
+  );
 
-        <RequestPickupModal
-          visible={showPickup}
-          onClose={() => setShowPickup(false)}
-        />
-      </SafeAreaView>
-    );
-  }
-
-  // —— NATIVE: MapView via platform wrapper + colored markers ——
   return (
     <SafeAreaView style={[styles.root, { backgroundColor: c.bg }]} edges={['top']}>
-      <View style={styles.flex}>
+      <View
+        style={[
+          styles.header,
+          { backgroundColor: c.bg, borderBottomColor: headerBorder },
+        ]}
+      >
+        <View style={styles.flex1}>
+          <Text style={[styles.title, { color: c.text }]}>{t('bins')}</Text>
+          <Text style={[styles.sub, { color: c.textMuted }]}>
+            {bins.length} · Palembang · OpenStreetMap
+          </Text>
+        </View>
         <View
-          style={[
-            styles.nativeHeader,
-            { backgroundColor: c.bg, borderBottomColor: headerBorder },
-          ]}
+          style={[styles.liveChip, isSubscribed ? styles.liveOn : styles.liveOff]}
         >
-          <View style={styles.flex1}>
-            <Text style={[styles.webTitle, { color: c.text }]}>{t('bins')}</Text>
-            <Text style={[styles.webSub, { color: c.textMuted }]}>
-              {bins.length} · Palembang · {t('iotMonitoring')}
-            </Text>
-          </View>
-          <View
-            style={[
-              styles.liveChip,
-              isSubscribed ? styles.liveOn : styles.liveOff,
-            ]}
-          >
-            <Radio size={12} color={isSubscribed ? '#2ECC71' : '#717972'} />
-            <Text
-              style={{
-                marginLeft: 4,
-                fontSize: 9,
-                fontWeight: '700',
-                letterSpacing: 0.8,
-                color: isSubscribed ? '#2ECC71' : '#717972',
-              }}
-            >
-              {isSubscribed ? 'LIVE' : 'SYNC'}
-            </Text>
-          </View>
-        </View>
-
-        <View style={styles.legendRow}>
-          <Legend color="#2ECC71" label="<70%" muted={c.textMuted} />
-          <Legend color="#F59E0B" label="70–89%" muted={c.textMuted} />
-          <Legend color="#ba1a1a" label="≥90%" muted={c.textMuted} />
-        </View>
-
-        <NoticeBanner
-          visible={!!locNotice}
-          message={locNotice || ''}
-          variant="info"
-          onDismiss={() => setLocNotice(null)}
-        />
-
-        {error ? (
-          <View style={styles.errorBar}>
-            <Text style={styles.errorText}>{error}</Text>
-            <TouchableOpacity onPress={fetchBins}>
-              <Text style={styles.retry}>Muat ulang</Text>
-            </TouchableOpacity>
-          </View>
-        ) : null}
-
-        <View style={styles.mapWrap}>
-          {isLoading && bins.length === 0 ? (
-            <View
-              style={[
-                styles.loader,
-                {
-                  backgroundColor:
-                    theme === 'dark'
-                      ? 'rgba(0, 31, 17, 0.7)'
-                      : 'rgba(248, 249, 250, 0.85)',
-                },
-              ]}
-            >
-              <ActivityIndicator color="#2ECC71" size="large" />
-            </View>
-          ) : null}
-
-          <MapViewWrapper
-            style={styles.flex}
-            initialRegion={{
-              latitude: location?.coords.latitude || PALEMBANG_CENTER.latitude,
-              longitude: location?.coords.longitude || PALEMBANG_CENTER.longitude,
-              latitudeDelta: 0.08,
-              longitudeDelta: 0.08,
+          <Radio size={12} color={isSubscribed ? '#2ECC71' : '#717972'} />
+          <Text
+            style={{
+              marginLeft: 4,
+              fontSize: 9,
+              fontWeight: '700',
+              letterSpacing: 0.8,
+              color: isSubscribed ? '#2ECC71' : '#717972',
             }}
           >
-            {bins.map((bin) => (
-              <Marker
-                key={bin.id}
-                coordinate={{
-                  latitude: bin.location.latitude,
-                  longitude: bin.location.longitude,
-                }}
-                pinColor={
-                  markerColor(bin.fillLevel) || getBinMarkerColor(bin.fillLevel)
-                }
-                onPress={() => setSelectedBin(bin)}
-                title={bin.name || bin.id}
-                description={`Isi: ${Math.round(bin.fillLevel)}%`}
-              />
-            ))}
-          </MapViewWrapper>
-
-          {selectedBin ? (
-            <View style={styles.selectedCard}>
-              <BinMarkerCard
-                bin={selectedBin}
-                onPress={() => setSelectedBin(null)}
-              />
-            </View>
-          ) : null}
-
-          <TouchableOpacity
-            style={styles.fabAbsolute}
-            activeOpacity={0.9}
-            onPress={() => setShowPickup(true)}
-          >
-            <Plus size={20} color="#fff" />
-            <Text style={styles.fabText}>{t('requestPickup')}</Text>
-          </TouchableOpacity>
+            {isSubscribed ? 'LIVE' : 'SYNC'}
+          </Text>
         </View>
       </View>
 
+      <View style={styles.legendRow}>
+        <Legend color="#2ECC71" label="<70%" muted={c.textMuted} />
+        <Legend color="#F59E0B" label="70–89%" muted={c.textMuted} />
+        <Legend color="#ba1a1a" label="≥90%" muted={c.textMuted} />
+      </View>
+
+      <NoticeBanner
+        visible={!!locNotice}
+        message={locNotice || ''}
+        variant="info"
+        onDismiss={() => setLocNotice(null)}
+      />
+
+      {error ? (
+        <View style={styles.errorBar}>
+          <Text style={styles.errorText}>{error}</Text>
+          <TouchableOpacity onPress={fetchBins}>
+            <Text style={styles.retry}>Muat ulang</Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
+
+      <View style={styles.mapWrap}>
+        {isLoading && bins.length === 0 ? (
+          <View style={styles.loader}>
+            <ActivityIndicator color="#2ECC71" size="large" />
+          </View>
+        ) : (
+          <MapViewWrapper
+            style={styles.flex}
+            bins={mapBins}
+            userLocation={
+              location
+                ? {
+                    latitude: location.coords.latitude,
+                    longitude: location.coords.longitude,
+                  }
+                : null
+            }
+            initialRegion={{
+              latitude:
+                selectedBin?.location.latitude ||
+                location?.coords.latitude ||
+                PALEMBANG_CENTER.latitude,
+              longitude:
+                selectedBin?.location.longitude ||
+                location?.coords.longitude ||
+                PALEMBANG_CENTER.longitude,
+              latitudeDelta: 0.08,
+              longitudeDelta: 0.08,
+            }}
+          />
+        )}
+      </View>
+
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.chipRow}
+        style={styles.chipBar}
+      >
+        {sortedBins.slice(0, 20).map((bin) => {
+          const active = selectedBin?.id === bin.id;
+          const color = markerColor(bin.fillLevel);
+          return (
+            <TouchableOpacity
+              key={bin.id}
+              style={[
+                styles.chip,
+                {
+                  backgroundColor: theme === 'dark' ? c.surface : '#fff',
+                  borderColor: active ? color : c.border,
+                },
+              ]}
+              onPress={() => setSelectedBin(bin)}
+              activeOpacity={0.85}
+            >
+              <Trash2 size={14} color={color} />
+              <Text
+                style={[styles.chipName, { color: c.text }]}
+                numberOfLines={1}
+              >
+                {bin.name}
+              </Text>
+              <Text style={[styles.chipFill, { color }]}>
+                {Math.round(bin.fillLevel)}%
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </ScrollView>
+
+      <TouchableOpacity
+        style={styles.fab}
+        activeOpacity={0.9}
+        onPress={() => setShowPickup(true)}
+      >
+        <Plus size={20} color="#fff" />
+        <Text style={styles.fabText}>
+          {selectedBin ? `Pickup · ${selectedBin.name}` : t('requestPickup')}
+        </Text>
+      </TouchableOpacity>
+
       <RequestPickupModal
         visible={showPickup}
+        initialBinId={selectedBin?.id}
         onClose={() => setShowPickup(false)}
       />
     </SafeAreaView>
@@ -284,134 +255,79 @@ const styles = StyleSheet.create({
   root: { flex: 1 },
   flex: { flex: 1 },
   flex1: { flex: 1 },
-  webHeader: {
-    paddingHorizontal: 20,
-    paddingVertical: 16,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  webTitle: {
-    fontSize: 20,
-    fontWeight: '700',
-    letterSpacing: -0.3,
-  },
-  webSub: {
-    marginTop: 4,
-    fontSize: 13,
-  },
-  webBody: {
-    flex: 1,
-    paddingHorizontal: 20,
-    paddingVertical: 24,
-    justifyContent: 'center',
-  },
-  webCard: {
-    borderWidth: 1,
-    borderRadius: 8,
-    padding: 28,
-    alignItems: 'center',
-    marginBottom: 24,
-  },
-  webIconWrap: {
-    width: 72,
-    height: 72,
-    borderRadius: 8,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 20,
-  },
-  webHeadline: {
-    fontSize: 18,
-    fontWeight: '700',
-    textAlign: 'center',
-    marginBottom: 10,
-    lineHeight: 26,
-  },
-  webCopy: {
-    fontSize: 14,
-    textAlign: 'center',
-    lineHeight: 22,
-  },
-  fab: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    backgroundColor: '#111111',
-    minHeight: 56,
-    borderRadius: 8,
-  },
-  fabAbsolute: {
-    position: 'absolute',
-    bottom: 24,
-    left: 20,
-    right: 20,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    backgroundColor: '#111111',
-    minHeight: 56,
-    borderRadius: 8,
-    zIndex: 20,
-  },
-  fabText: {
-    color: '#ffffff',
-    fontSize: 15,
-    fontWeight: '700',
-    letterSpacing: 0.3,
-  },
-  nativeHeader: {
+  header: {
     paddingHorizontal: 20,
     paddingVertical: 14,
     borderBottomWidth: StyleSheet.hairlineWidth,
     flexDirection: 'row',
     alignItems: 'center',
   },
+  title: { fontSize: 20, fontWeight: '700', letterSpacing: -0.3 },
+  sub: { marginTop: 4, fontSize: 13 },
   liveChip: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderRadius: 8,
-    borderWidth: 1,
+    paddingVertical: 6,
+    borderRadius: 999,
   },
-  liveOn: {
-    backgroundColor: 'rgba(46, 204, 113, 0.12)',
-    borderColor: 'rgba(46, 204, 113, 0.35)',
-  },
-  liveOff: {
-    backgroundColor: 'rgba(113, 121, 114, 0.12)',
-    borderColor: 'rgba(113, 121, 114, 0.35)',
-  },
+  liveOn: { backgroundColor: 'rgba(46,204,113,0.15)' },
+  liveOff: { backgroundColor: 'rgba(113,121,114,0.12)' },
   legendRow: {
     flexDirection: 'row',
-    gap: 16,
+    gap: 14,
     paddingHorizontal: 20,
-    paddingVertical: 10,
+    paddingVertical: 8,
   },
-  legendItem: { flexDirection: 'row', alignItems: 'center' },
-  legendDot: { width: 8, height: 8, borderRadius: 4, marginRight: 6 },
+  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  legendDot: { width: 8, height: 8, borderRadius: 4 },
   legendLabel: { fontSize: 11 },
   errorBar: {
-    paddingHorizontal: 20,
-    paddingVertical: 10,
-    backgroundColor: '#ffdad6',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    backgroundColor: '#FEE2E2',
   },
-  errorText: { color: '#93000a', fontSize: 12 },
-  retry: { color: '#006d37', fontSize: 12, fontWeight: '700', marginTop: 4 },
-  mapWrap: { flex: 1, position: 'relative' },
+  errorText: { color: '#ba1a1a', flex: 1, fontSize: 12 },
+  retry: { color: '#001f11', fontWeight: '700', fontSize: 12 },
+  mapWrap: {
+    flex: 1,
+    marginHorizontal: 12,
+    borderRadius: 16,
+    overflow: 'hidden',
+    minHeight: 280,
+  },
   loader: {
     ...StyleSheet.absoluteFillObject,
-    zIndex: 10,
     alignItems: 'center',
     justifyContent: 'center',
+    zIndex: 2,
   },
-  selectedCard: {
-    position: 'absolute',
-    bottom: 96,
-    left: 20,
-    right: 20,
-    zIndex: 15,
+  chipBar: { maxHeight: 64, marginTop: 8 },
+  chipRow: { paddingHorizontal: 12, gap: 8, alignItems: 'center' },
+  chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    maxWidth: 200,
   },
+  chipName: { fontSize: 12, fontWeight: '600', maxWidth: 110 },
+  chipFill: { fontSize: 12, fontWeight: '800' },
+  fab: {
+    marginHorizontal: 16,
+    marginVertical: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: '#111111',
+    minHeight: 56,
+    borderRadius: 8,
+  },
+  fabText: { color: '#fff', fontWeight: '700', fontSize: 15 },
 });

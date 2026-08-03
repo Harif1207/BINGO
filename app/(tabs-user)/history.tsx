@@ -1,6 +1,14 @@
-import React from 'react';
-import { View, Text, ScrollView, StyleSheet } from 'react-native';
+import React, { useCallback, useState } from 'react';
+import {
+  View,
+  Text,
+  ScrollView,
+  StyleSheet,
+  RefreshControl,
+  ActivityIndicator,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useFocusEffect } from 'expo-router';
 import { Clock, CheckCircle, XCircle } from 'lucide-react-native';
 import { useTaskStore } from '@/stores/taskStore';
 
@@ -19,6 +27,24 @@ const C = {
 
 export default function UserHistoryScreen() {
   const pickupRequests = useTaskStore((state) => state.pickupRequests);
+  const fetchMyPickupRequests = useTaskStore((s) => s.fetchMyPickupRequests);
+  const isLoading = useTaskStore((s) => s.isLoading);
+  const [refreshing, setRefreshing] = useState(false);
+
+  useFocusEffect(
+    useCallback(() => {
+      void fetchMyPickupRequests();
+    }, [fetchMyPickupRequests])
+  );
+
+  const onRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await fetchMyPickupRequests();
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   const getStatusIcon = (status: string) => {
     switch (status) {
@@ -55,68 +81,57 @@ export default function UserHistoryScreen() {
         </Text>
       </View>
 
-      <ScrollView
-        style={styles.flex}
-        contentContainerStyle={styles.scroll}
-        showsVerticalScrollIndicator={false}
-      >
-        {pickupRequests.length === 0 ? (
-          <View style={styles.empty}>
-            <Text style={styles.emptyTitle}>Belum ada riwayat</Text>
-            <Text style={styles.emptyBody}>
-              Request pickup dari Home untuk melihat aktivitas di sini.
-            </Text>
-          </View>
-        ) : (
-          pickupRequests.map((request) => (
-            <View key={request.id} style={styles.card}>
-              <View style={styles.cardTop}>
-                <View style={styles.flex1}>
-                  <View style={styles.statusRow}>
-                    {getStatusIcon(request.status)}
-                    <Text
-                      style={[
-                        styles.statusText,
-                        { color: statusColor(request.status) },
-                      ]}
-                    >
-                      {request.status}
-                    </Text>
-                  </View>
-                  <Text style={styles.waste}>
-                    {request.wasteType.charAt(0).toUpperCase() +
-                      request.wasteType.slice(1)}{' '}
-                    Waste
-                  </Text>
-                  <Text style={styles.address}>{request.address}</Text>
-                </View>
-                <View style={styles.weightChip}>
-                  <Text style={styles.weightText}>
-                    {request.estimatedWeight} cm
-                  </Text>
-                </View>
-              </View>
-
-              <View style={styles.cardFoot}>
-                <View>
-                  <Text style={styles.metaLabel}>Requested</Text>
-                  <Text style={styles.metaValue}>
-                    {formatDate(request.createdAt)}
-                  </Text>
-                </View>
-                {request.completedAt ? (
-                  <View>
-                    <Text style={styles.metaLabel}>Completed</Text>
-                    <Text style={styles.metaValue}>
-                      {formatDate(request.completedAt)}
-                    </Text>
-                  </View>
-                ) : null}
-              </View>
+      {isLoading && pickupRequests.length === 0 ? (
+        <View style={styles.empty}>
+          <ActivityIndicator color={C.mint} />
+          <Text style={[styles.emptyBody, { marginTop: 12 }]}>Memuat riwayat…</Text>
+        </View>
+      ) : (
+        <ScrollView
+          style={styles.flex}
+          contentContainerStyle={styles.scroll}
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+          }
+        >
+          {pickupRequests.length === 0 ? (
+            <View style={styles.empty}>
+              <Text style={styles.emptyTitle}>Belum ada riwayat</Text>
+              <Text style={styles.emptyBody}>
+                Request pickup dari Home untuk melihat aktivitas di sini.
+              </Text>
             </View>
-          ))
-        )}
-      </ScrollView>
+          ) : (
+            pickupRequests.map((request) => (
+              <View key={request.id} style={styles.card}>
+                <View style={styles.cardTop}>
+                  <View style={styles.flex1}>
+                    <View style={styles.statusRow}>
+                      {getStatusIcon(request.status)}
+                      <Text
+                        style={[
+                          styles.statusText,
+                          { color: statusColor(request.status) },
+                        ]}
+                      >
+                        {request.status}
+                      </Text>
+                    </View>
+                    <Text style={styles.address} numberOfLines={2}>
+                      {request.address}
+                    </Text>
+                    <Text style={styles.meta}>
+                      {request.wasteType} · {request.estimatedWeight} cm ·{' '}
+                      {formatDate(request.createdAt)}
+                    </Text>
+                  </View>
+                </View>
+              </View>
+            ))
+          )}
+        </ScrollView>
+      )}
     </SafeAreaView>
   );
 }
@@ -127,104 +142,50 @@ const styles = StyleSheet.create({
   flex1: { flex: 1 },
   topBar: {
     paddingHorizontal: 20,
-    paddingVertical: 16,
-    backgroundColor: C.surfaceLowest,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: 'rgba(25, 28, 29, 0.1)',
+    paddingTop: 8,
+    paddingBottom: 12,
   },
   title: {
-    fontSize: 24,
-    fontWeight: '600',
+    fontSize: 28,
+    fontWeight: '700',
     color: C.primary,
   },
   sub: {
     marginTop: 4,
     fontSize: 13,
-    color: C.onVariant,
+    color: C.outline,
   },
-  scroll: {
-    padding: 20,
-    paddingBottom: 40,
-    gap: 12,
-  },
+  scroll: { padding: 16, paddingBottom: 40 },
   empty: {
-    backgroundColor: C.surfaceLow,
-    borderRadius: 8,
-    padding: 24,
-    borderWidth: 1,
-    borderColor: C.outlineVar,
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 32,
+    minHeight: 240,
   },
   emptyTitle: {
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: '600',
     color: C.primary,
-    textAlign: 'center',
+    marginBottom: 8,
   },
   emptyBody: {
-    marginTop: 8,
-    fontSize: 13,
-    color: C.onVariant,
+    fontSize: 14,
+    color: C.outline,
     textAlign: 'center',
     lineHeight: 20,
   },
   card: {
     backgroundColor: C.surfaceLowest,
-    borderRadius: 8,
+    borderRadius: 16,
     padding: 16,
-    borderWidth: 1,
+    marginBottom: 12,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: C.outlineVar,
   },
-  cardTop: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    marginBottom: 12,
-  },
-  statusRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginBottom: 8,
-  },
-  statusText: {
-    fontSize: 13,
-    fontWeight: '600',
-    textTransform: 'capitalize',
-  },
-  waste: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: C.primary,
-    marginBottom: 4,
-  },
-  address: {
-    fontSize: 13,
-    color: C.onVariant,
-  },
-  weightChip: {
-    backgroundColor: 'rgba(107, 254, 156, 0.25)',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 8,
-  },
-  weightText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: C.primary,
-  },
-  cardFoot: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: C.outlineVar,
-    paddingTop: 12,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-  },
-  metaLabel: {
-    fontSize: 11,
-    color: C.outline,
-    marginBottom: 2,
-  },
-  metaValue: {
-    fontSize: 13,
-    color: C.onVariant,
-  },
+  cardTop: { flexDirection: 'row' },
+  statusRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 },
+  statusText: { fontSize: 12, fontWeight: '700', textTransform: 'uppercase' },
+  address: { fontSize: 15, fontWeight: '600', color: C.primary, marginBottom: 6 },
+  meta: { fontSize: 12, color: C.outline },
 });

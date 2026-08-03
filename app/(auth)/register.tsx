@@ -115,6 +115,7 @@ export default function RegisterScreen() {
         error instanceof Error ? error.message : 'Registrasi gagal';
       setNotice(message);
       if (message.toLowerCase().includes('konfirmasi')) {
+        clearError();
         router.replace('/(auth)/login');
       }
     } finally {

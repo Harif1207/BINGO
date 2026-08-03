@@ -23,3 +23,5 @@ workers/mqtt-bridge/.env
 
 expo-env.d.ts
 # @end expo-cli
+# local FreeBuff cache
+.freebuff/

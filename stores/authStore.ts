@@ -70,7 +70,7 @@ function mapRole(raw: unknown): UserRole {
 async function fetchProfile(userId: string): Promise<User> {
   const { data, error } = await supabase
     .from('profiles')
-    .select('id, name, email, role, phone')
+    .select('id, name, email, role, phone, eco_points')
     .eq('id', userId)
     .single();
 
@@ -86,17 +86,29 @@ async function fetchProfile(userId: string): Promise<User> {
     email: data.email,
     role: mapRole(data.role),
     phone: data.phone ?? undefined,
-    bingoPoints: 0,
+    bingoPoints: (data as { eco_points?: number }).eco_points ?? 0,
   };
 }
 
 /**
- * Resolve role from profiles table first, then auth user_metadata.
+ * Resolve role from profiles table first, then auth metadata
+ * (user_metadata + app_metadata). Profile SELECT can fail if RLS
+ * recurses on staff policies — metadata keeps admin/collector routing alive.
  */
-async function resolveUser(authUserId: string, metadata?: Record<string, unknown>): Promise<User> {
+async function resolveUser(
+  authUserId: string,
+  metadata?: Record<string, unknown>,
+  appMetadata?: Record<string, unknown>
+): Promise<User> {
   try {
     return await fetchProfile(authUserId);
-  } catch {
+  } catch (err) {
+    if (__DEV__) {
+      console.warn(
+        '[Auth] profiles fetch failed, using JWT metadata:',
+        err instanceof Error ? err.message : err
+      );
+    }
     const email = typeof metadata?.email === 'string' ? metadata.email : '';
     const name =
       typeof metadata?.name === 'string'
@@ -104,11 +116,12 @@ async function resolveUser(authUserId: string, metadata?: Record<string, unknown
         : email
           ? email.split('@')[0]
           : 'User';
+    const role = mapRole(appMetadata?.role ?? metadata?.role);
     return {
       id: authUserId,
       name,
       email,
-      role: mapRole(metadata?.role),
+      role,
       bingoPoints: 0,
     };
   }
@@ -168,7 +181,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         {
           ...session.user.user_metadata,
           email: session.user.email,
-        } as Record<string, unknown>
+        } as Record<string, unknown>,
+        session.user.app_metadata as Record<string, unknown> | undefined
       );
 
       const sessionId = session.access_token.slice(0, 16);
@@ -231,11 +245,15 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         throw new Error('Login gagal — sesi tidak dibuat');
       }
 
-      // Role comes from profiles (RBAC) — never from a login UI picker
-      const profile = await resolveUser(data.user.id, {
-        ...data.user.user_metadata,
-        email: data.user.email,
-      } as Record<string, unknown>);
+      // Prefer profiles.role; JWT metadata is fallback if RLS blocks profiles
+      const profile = await resolveUser(
+        data.user.id,
+        {
+          ...data.user.user_metadata,
+          email: data.user.email,
+        } as Record<string, unknown>,
+        data.user.app_metadata as Record<string, unknown> | undefined
+      );
 
       const sessionId = data.session.access_token.slice(0, 16);
       set({
@@ -291,17 +309,21 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       }
 
       if (!data.session) {
-        const message =
-          'Registrasi berhasil. Cek email untuk konfirmasi, lalu login.';
-        set({ error: message, isLoading: false });
-        throw new Error(message);
+        set({ isLoading: false });
+        throw new Error(
+          'Registrasi berhasil. Cek email untuk konfirmasi, lalu login.'
+        );
       }
 
-      const profile = await resolveUser(data.user.id, {
-        name: name.trim(),
-        role,
-        email: data.user.email,
-      } as Record<string, unknown>);
+      const profile = await resolveUser(
+        data.user.id,
+        {
+          name: name.trim(),
+          role,
+          email: data.user.email,
+        } as Record<string, unknown>,
+        data.user.app_metadata as Record<string, unknown> | undefined
+      );
 
       const sessionId = data.session.access_token.slice(0, 16);
       set({
@@ -321,10 +343,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         ],
       });
     } catch (err) {
-      if (err instanceof Error && get().error === err.message) throw err;
-      const message = err instanceof Error ? err.message : 'Registrasi gagal';
-      set({ error: message, isLoading: false });
-      throw new Error(message);
+      const message =
+        err instanceof Error ? err.message : 'Registrasi gagal';
+      // Don't store success messages as errors — the UI screen handles display
+      if (!message.toLowerCase().includes('konfirmasi')) {
+        set({ error: message, isLoading: false });
+      }
+      throw err instanceof Error ? err : new Error(message);
     }
   },
 

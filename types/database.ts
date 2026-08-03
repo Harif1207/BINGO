@@ -16,6 +16,7 @@ export interface Database {
           email: string;
           role: 'user' | 'collector' | 'admin';
           phone: string | null;
+          eco_points: number;
           created_at: string;
           updated_at: string;
         };
@@ -25,6 +26,7 @@ export interface Database {
           email: string;
           role?: 'user' | 'collector' | 'admin';
           phone?: string | null;
+          eco_points?: number;
           created_at?: string;
           updated_at?: string;
         };
@@ -34,6 +36,7 @@ export interface Database {
           email?: string;
           role?: 'user' | 'collector' | 'admin';
           phone?: string | null;
+          eco_points?: number;
           updated_at?: string;
         };
         Relationships: [];
@@ -133,6 +136,7 @@ export interface Database {
           priority: 'low' | 'medium' | 'high';
           status: 'new' | 'in-progress' | 'completed';
           created_at: string;
+          accepted_at: string | null;
           completed_at: string | null;
           proof_url: string | null;
         };
@@ -146,12 +150,40 @@ export interface Database {
           description: string;
           priority?: 'low' | 'medium' | 'high';
           status?: 'new' | 'in-progress' | 'completed';
+          accepted_at?: string | null;
           proof_url?: string | null;
         };
         Update: {
           status?: 'new' | 'in-progress' | 'completed';
+          accepted_at?: string | null;
           completed_at?: string | null;
           proof_url?: string | null;
+        };
+        Relationships: [];
+      };
+      complaints: {
+        Row: {
+          id: string;
+          user_id: string;
+          user_name: string | null;
+          description: string;
+          photo_url: string | null;
+          status: string;
+          created_at: string;
+          resolved_at: string | null;
+        };
+        Insert: {
+          user_id: string;
+          user_name?: string | null;
+          description: string;
+          photo_url?: string | null;
+          status?: string;
+          resolved_at?: string | null;
+        };
+        Update: {
+          status?: string;
+          resolved_at?: string | null;
+          photo_url?: string | null;
         };
         Relationships: [];
       };

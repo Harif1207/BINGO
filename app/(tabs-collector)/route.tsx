@@ -1,277 +1,292 @@
-import React, { useState, useEffect } from 'react';
-import { View, Text, ScrollView, Alert, TouchableOpacity } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  View,
+  Text,
+  ScrollView,
+  TouchableOpacity,
+  StyleSheet,
+  ActivityIndicator,
+  RefreshControl,
+  Platform,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useFocusEffect, useRouter } from 'expo-router';
 import * as Location from 'expo-location';
-import { useRouter } from 'expo-router';
-import { MapViewWrapper, Marker, Card, Button } from '@/components';
+import {
+  Navigation,
+  MapPin,
+  Clock,
+  Camera,
+} from 'lucide-react-native';
+import { OsmMap } from '@/components/OsmMap';
+import { NoticeBanner } from '@/components';
 import { useTaskStore } from '@/stores/taskStore';
-import { useBinStore } from '@/stores/binStore';
-import { useAuthStore } from '@/stores/authStore';
-import { Navigation, MapPin, Clock, CheckCircle, User, Package } from 'lucide-react-native';
+import { openNavigation } from '@/utils/openNavigation';
 import { PALEMBANG_CENTER } from '@/constants/palembangLocations';
-import { getBinMarkerColor } from '@/utils/binHelpers';
+
+const C = {
+  bg: '#f8f9fa',
+  primary: '#001f11',
+  mint: '#2ECC71',
+  forest: '#0d3b2e',
+  muted: '#717972',
+  card: '#ffffff',
+  border: 'rgba(25,28,29,0.1)',
+  warn: '#F59E0B',
+};
 
 export default function CollectorRouteScreen() {
   const router = useRouter();
-  const tasks = useTaskStore((state) => state.tasks);
-  const pickupRequests = useTaskStore((state) => state.pickupRequests);
-  const completePickupRequest = useTaskStore((state) => state.completePickupRequest);
-  const user = useAuthStore((state) => state.user);
+  const tasks = useTaskStore((s) => s.tasks);
+  const fetchTasks = useTaskStore((s) => s.fetchTasks);
+  const isLoading = useTaskStore((s) => s.isLoading);
+
   const [location, setLocation] = useState<Location.LocationObject | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
 
-  useEffect(() => {
-    getLocation();
-  }, []);
+  const activeTasks = useMemo(
+    () => tasks.filter((t) => t.status === 'in-progress' || t.status === 'new'),
+    [tasks]
+  );
+  const nextTask = activeTasks.find((t) => t.status === 'in-progress') || activeTasks[0];
 
-  const getLocation = async () => {
+  useFocusEffect(
+    useCallback(() => {
+      void fetchTasks();
+      void (async () => {
+        try {
+          if (Platform.OS === 'web') {
+            setNotice('Di web, izinkan lokasi browser untuk jarak akurat.');
+          }
+          const { status } = await Location.requestForegroundPermissionsAsync();
+          if (status !== 'granted') {
+            setNotice('Izin lokasi ditolak — peta memakai pusat Palembang.');
+            return;
+          }
+          const loc = await Location.getCurrentPositionAsync({});
+          setLocation(loc);
+        } catch {
+          setNotice('Lokasi tidak tersedia — memakai pusat Palembang.');
+        }
+      })();
+    }, [fetchTasks])
+  );
+
+  const onRefresh = async () => {
+    setRefreshing(true);
     try {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== 'granted') {
-        Alert.alert('Izin Ditolak', 'Izin lokasi diperlukan untuk navigasi');
-        return;
-      }
-
-      const location = await Location.getCurrentPositionAsync({});
-      setLocation(location);
-    } catch (error) {
-      console.log('Error getting location');
+      await fetchTasks();
+    } finally {
+      setRefreshing(false);
     }
   };
 
-  // Get pickup requests assigned to this collector
-  const myAssignedPickups = pickupRequests.filter(
-    (req) => req.collectorId === user?.id && req.status === 'assigned'
-  );
-  
-  const inProgressTasks = tasks.filter((task) => task.status === 'in-progress');
-  const nextTask = inProgressTasks[0];
+  const markers = activeTasks.map((t) => ({
+    id: t.id,
+    latitude: t.location.latitude,
+    longitude: t.location.longitude,
+    title: t.address || t.description,
+    color: t.status === 'in-progress' ? '#F59E0B' : '#2ECC71',
+  }));
 
-  // Handle pickup completion
-  const handleCompletePickup = (pickupId: string) => {
-    Alert.alert(
-      '✅ Konfirmasi Selesai Pickup',
-      'Apakah Anda yakin pickup sudah selesai diambil?',
-      [
-        { text: 'Belum', style: 'cancel' },
-        {
-          text: 'Ya, Selesai',
-          style: 'default',
-          onPress: () => {
-            completePickupRequest(pickupId);
-            Alert.alert(
-              '🎉 Pickup Selesai!',
-              'Pickup berhasil diselesaikan. Poin BinGo telah ditambahkan.',
-              [{ text: 'OK' }]
-            );
-          }
-        }
-      ]
-    );
-  };
-
-  const calculateDistance = (lat1: number, lon1: number, lat2: number, lon2: number) => {
-    const R = 6371; // Earth's radius in km
+  const distanceKm = useMemo(() => {
+    if (!location || !nextTask) return null;
+    const R = 6371;
+    const lat1 = location.coords.latitude;
+    const lon1 = location.coords.longitude;
+    const lat2 = nextTask.location.latitude;
+    const lon2 = nextTask.location.longitude;
     const dLat = ((lat2 - lat1) * Math.PI) / 180;
     const dLon = ((lon2 - lon1) * Math.PI) / 180;
     const a =
-      Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.sin(dLat / 2) ** 2 +
       Math.cos((lat1 * Math.PI) / 180) *
         Math.cos((lat2 * Math.PI) / 180) *
-        Math.sin(dLon / 2) *
-        Math.sin(dLon / 2);
-    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-    return R * c;
+        Math.sin(dLon / 2) ** 2;
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }, [location, nextTask]);
+
+  const handleNavigate = async (lat: number, lng: number, label: string) => {
+    const ok = await openNavigation(lat, lng, label);
+    if (!ok) setNotice('Tidak bisa membuka aplikasi peta di perangkat ini.');
   };
 
-  const distance = location && nextTask
-    ? calculateDistance(
-        location.coords.latitude,
-        location.coords.longitude,
-        nextTask.location.latitude,
-        nextTask.location.longitude
-      )
-    : 0;
-
-  const estimatedTime = Math.round((distance / 30) * 60); // Assuming 30 km/h avg speed
-
   return (
-    <SafeAreaView className="flex-1" edges={['top']}>
-      <View className="flex-1">
-        {/* Header dengan Style GoJek */}
-        <View className="bg-gradient-to-r from-green-500 to-emerald-600 px-6 py-4">
-          <Text className="text-white text-2xl font-bold">🚛 Rute Pickup Aktif</Text>
-          <Text className="text-white/80 text-sm mt-1">
-            {myAssignedPickups.length} pickup menunggu dijemput
-          </Text>
-        </View>
-
-        {myAssignedPickups.length > 0 ? (
-          <>
-            {/* Map */}
-            <View className="flex-1">
-              <MapViewWrapper
-                initialRegion={{
-                  latitude: location?.coords.latitude || PALEMBANG_CENTER.latitude,
-                  longitude: location?.coords.longitude || PALEMBANG_CENTER.longitude,
-                  latitudeDelta: 0.05,
-                  longitudeDelta: 0.05,
-                }}
-              >
-                {/* Current location marker */}
-                {location && (
-                  <Marker
-                    coordinate={{
-                      latitude: location.coords.latitude,
-                      longitude: location.coords.longitude,
-                    }}
-                    pinColor="#3B82F6"
-                    title="Lokasi Anda"
-                    description="Posisi saat ini"
-                  />
-                )}
-                
-                {/* Pickup location markers */}
-                {myAssignedPickups.map((pickup, index) => (
-                  pickup.location && (
-                    <Marker
-                      key={pickup.id}
-                      coordinate={pickup.location}
-                      pinColor={index === 0 ? '#10B981' : '#F59E0B'}
-                      title={`🗑️ PICKUP #${index + 1} - ${pickup.userName}`}
-                      description={`${pickup.wasteType} (${pickup.estimatedWeight}kg) | ${pickup.address}`}
-                    />
-                  )
-                ))}
-              </MapViewWrapper>
-
-              {/* Active Pickup Card - Style seperti GoJek */}
-              {myAssignedPickups[0] && (
-                <View className="absolute bottom-6 left-4 right-4">
-                  <Card className="p-0 overflow-hidden shadow-lg">
-                    {/* Header with GoJek-style gradient */}
-                    <View className="bg-gradient-to-r from-green-500 to-emerald-600 p-4">
-                      <View className="flex-row items-center justify-between">
-                        <View className="flex-1">
-                          <Text className="text-white font-bold text-lg">
-                            📍 Pickup Aktif #{1}
-                          </Text>
-                          <Text className="text-white/80 text-sm">
-                            Menuju {myAssignedPickups[0].userName}
-                          </Text>
-                        </View>
-                        <View className="bg-white/20 px-3 py-1 rounded-full">
-                          <Text className="text-white font-bold text-xs">
-                            {myAssignedPickups[0].priority === 'high' ? 'PRIORITAS' : 'NORMAL'}
-                          </Text>
-                        </View>
-                      </View>
-                    </View>
-
-                    {/* Content */}
-                    <View className="p-4">
-                      {/* Customer Info */}
-                      <View className="flex-row items-center mb-3">
-                        <View className="bg-green-100 p-2 rounded-lg mr-3">
-                          <User size={16} color="#059669" />
-                        </View>
-                        <View className="flex-1">
-                          <Text className="text-secondary-800 font-bold">
-                            {myAssignedPickups[0].userName}
-                          </Text>
-                          <Text className="text-secondary-600 text-sm">
-                            Pelanggan Pickup
-                          </Text>
-                        </View>
-                      </View>
-
-                      {/* Address */}
-                      <View className="flex-row items-start mb-3">
-                        <MapPin size={16} color="#6B7280" className="mt-1" />
-                        <Text className="ml-3 text-secondary-700 flex-1">
-                          {myAssignedPickups[0].address}
-                        </Text>
-                      </View>
-
-                      {/* Waste Info */}
-                      <View className="flex-row items-center mb-4">
-                        <View className="bg-orange-100 p-2 rounded-lg mr-3">
-                          <Package size={16} color="#EA580C" />
-                        </View>
-                        <View className="flex-1">
-                          <Text className="text-secondary-700 font-semibold">
-                            {myAssignedPickups[0].wasteType} - {myAssignedPickups[0].estimatedWeight} kg
-                          </Text>
-                          <Text className="text-secondary-500 text-xs">
-                            Jenis & Perkiraan Berat Sampah
-                          </Text>
-                        </View>
-                      </View>
-
-                      {/* Action Buttons */}
-                      <View className="flex-row space-x-3">
-                        <TouchableOpacity
-                          className="flex-1 bg-green-500 py-3 rounded-xl"
-                          onPress={() => handleCompletePickup(myAssignedPickups[0].id)}
-                        >
-                          <View className="flex-row items-center justify-center">
-                            <CheckCircle size={18} color="#fff" />
-                            <Text className="text-white font-bold ml-2">✅ Selesai</Text>
-                          </View>
-                        </TouchableOpacity>
-                        
-                        <TouchableOpacity
-                          className="flex-1 bg-blue-500 py-3 rounded-xl"
-                          onPress={() => {
-                            // Open navigation app (Google Maps, Waze, etc.)
-                            const pickup = myAssignedPickups[0];
-                            if (pickup.location) {
-                              Alert.alert(
-                                '🗺️ Navigasi',
-                                'Buka aplikasi peta untuk navigasi ke lokasi pickup?',
-                                [
-                                  { text: 'Batal', style: 'cancel' },
-                                  { text: 'Buka Maps', onPress: () => {
-                                    // In real app, would open external navigation
-                                    Alert.alert('Info', 'Akan membuka Google Maps/Waze untuk navigasi');
-                                  }}
-                                ]
-                              );
-                            }
-                          }}
-                        >
-                          <View className="flex-row items-center justify-center">
-                            <Navigation size={18} color="#fff" />
-                            <Text className="text-white font-bold ml-2">🧭 Navigasi</Text>
-                          </View>
-                        </TouchableOpacity>
-                      </View>
-                    </View>
-                  </Card>
-                </View>
-              )}
-            </View>
-          </>
-        ) : (
-          <View className="flex-1 justify-center items-center px-6">
-            <View className="items-center">
-              <Text className="text-6xl mb-4">🚛</Text>
-              <Text className="text-secondary-800 text-xl font-bold text-center mb-2">
-                Tidak Ada Pickup Aktif
-              </Text>
-              <Text className="text-secondary-600 text-center mb-6">
-                Silakan ambil pickup request dari warga di tab Pickup untuk memulai rute.
-              </Text>
-              <Button
-                variant="primary"
-                onPress={() => router.push('/(tabs-collector)/pickup')}
-                className="px-8 py-3"
-              >
-                <Text className="text-white font-bold">📋 Lihat Pickup Request</Text>
-              </Button>
-            </View>
-          </View>
-        )}
+    <SafeAreaView style={styles.root} edges={['top']}>
+      <View style={styles.header}>
+        <Text style={styles.title}>Rute Aktif</Text>
+        <Text style={styles.sub}>
+          {activeTasks.length} tugas · peta OpenStreetMap (gratis)
+        </Text>
       </View>
+
+      {notice ? (
+        <View style={styles.noticeWrap}>
+          <NoticeBanner
+            visible={!!notice}
+            message={notice || ''}
+            onDismiss={() => setNotice(null)}
+          />
+        </View>
+      ) : null}
+
+      <OsmMap
+        height={260}
+        style={styles.map}
+        userLocation={
+          location
+            ? {
+                latitude: location.coords.latitude,
+                longitude: location.coords.longitude,
+              }
+            : null
+        }
+        center={{
+          latitude: nextTask?.location.latitude || PALEMBANG_CENTER.latitude,
+          longitude: nextTask?.location.longitude || PALEMBANG_CENTER.longitude,
+        }}
+        markers={markers}
+        zoom={13}
+      />
+
+      <ScrollView
+        style={styles.flex}
+        contentContainerStyle={styles.list}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+        }
+      >
+        {isLoading && activeTasks.length === 0 ? (
+          <ActivityIndicator color={C.mint} style={{ marginTop: 24 }} />
+        ) : activeTasks.length === 0 ? (
+          <View style={styles.empty}>
+            <MapPin size={36} color={C.muted} />
+            <Text style={styles.emptyTitle}>Belum ada rute</Text>
+            <Text style={styles.emptyBody}>
+              Ambil tugas di Dashboard atau tab Pickup, lalu kembali ke sini.
+            </Text>
+          </View>
+        ) : (
+          activeTasks.map((task) => (
+            <View key={task.id} style={styles.card}>
+              <View style={styles.cardTop}>
+                <View
+                  style={[
+                    styles.badge,
+                    {
+                      backgroundColor:
+                        task.status === 'in-progress' ? '#FEF3C7' : '#D1FAE5',
+                    },
+                  ]}
+                >
+                  <Text
+                    style={{
+                      color: task.status === 'in-progress' ? C.warn : C.forest,
+                      fontWeight: '700',
+                      fontSize: 11,
+                    }}
+                  >
+                    {task.status === 'in-progress' ? 'BERJALAN' : 'BARU'}
+                  </Text>
+                </View>
+                {nextTask?.id === task.id && distanceKm != null ? (
+                  <View style={styles.metaRow}>
+                    <Clock size={14} color={C.muted} />
+                    <Text style={styles.meta}>
+                      ~{distanceKm.toFixed(1)} km · ~{Math.max(1, Math.round((distanceKm / 30) * 60))} mnt
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+              <Text style={styles.cardTitle} numberOfLines={2}>
+                {task.address || task.description}
+              </Text>
+              <Text style={styles.cardDesc} numberOfLines={2}>
+                {task.description}
+              </Text>
+              <View style={styles.actions}>
+                <TouchableOpacity
+                  style={styles.navBtn}
+                  onPress={() =>
+                    handleNavigate(
+                      task.location.latitude,
+                      task.location.longitude,
+                      task.address || 'Pickup BinGo'
+                    )
+                  }
+                >
+                  <Navigation size={18} color="#fff" />
+                  <Text style={styles.navText}>Navigasi</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.photoBtn}
+                  onPress={() =>
+                    router.push({
+                      pathname: '/(tabs-collector)/pickup',
+                      params: { taskId: task.id },
+                    })
+                  }
+                >
+                  <Camera size={18} color={C.forest} />
+                  <Text style={styles.photoText}>Foto & Selesai</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          ))
+        )}
+      </ScrollView>
     </SafeAreaView>
   );
 }
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: C.bg },
+  flex: { flex: 1 },
+  header: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 10 },
+  title: { fontSize: 26, fontWeight: '700', color: C.primary },
+  sub: { marginTop: 4, fontSize: 13, color: C.muted },
+  noticeWrap: { paddingHorizontal: 16, marginBottom: 8 },
+  map: { marginHorizontal: 16, marginBottom: 8 },
+  list: { padding: 16, paddingBottom: 40 },
+  empty: { alignItems: 'center', padding: 32, gap: 8 },
+  emptyTitle: { fontSize: 17, fontWeight: '600', color: C.primary },
+  emptyBody: { fontSize: 14, color: C.muted, textAlign: 'center', lineHeight: 20 },
+  card: {
+    backgroundColor: C.card,
+    borderRadius: 16,
+    padding: 16,
+    marginBottom: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: C.border,
+  },
+  cardTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 },
+  badge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
+  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  meta: { fontSize: 12, color: C.muted },
+  cardTitle: { fontSize: 16, fontWeight: '700', color: C.primary, marginBottom: 4 },
+  cardDesc: { fontSize: 13, color: C.muted, marginBottom: 12, lineHeight: 18 },
+  actions: { flexDirection: 'row', gap: 10 },
+  navBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: C.forest,
+    paddingVertical: 12,
+    borderRadius: 12,
+  },
+  navText: { color: '#fff', fontWeight: '700', fontSize: 14 },
+  photoBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: '#E8F5EF',
+    paddingVertical: 12,
+    borderRadius: 12,
+  },
+  photoText: { color: C.forest, fontWeight: '700', fontSize: 14 },
+});

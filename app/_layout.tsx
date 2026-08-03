@@ -87,6 +87,39 @@ export default function RootLayout() {
     checkSession();
   }, [checkSession]);
 
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const { notificationService } = await import(
+          '@/services/notificationService'
+        );
+        if (!active) return;
+        await notificationService.initialize();
+
+        const { useBinStore } = await import('@/stores/binStore');
+        const onCritical = (bin: {
+          id: string;
+          address?: string;
+          location?: { address?: string };
+          fillLevel: number;
+        }) => {
+          void notificationService.sendCriticalBinAlert(
+            bin.id,
+            bin.address || bin.location?.address || bin.id,
+            bin.fillLevel
+          );
+        };
+        useBinStore.getState().registerNotificationCallback(onCritical);
+      } catch (e) {
+        console.warn('[Notifications] skip init:', e);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
   /**
    * Master routing — logout + bounce fix:
    * - Unauth outside (auth) → login

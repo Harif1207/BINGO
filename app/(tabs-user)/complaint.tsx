@@ -53,8 +53,20 @@ export default function ComplaintScreen() {
 
     setSubmitting(true);
     try {
-      // Demo persistence — ready to swap for Supabase `complaints` table
-      await new Promise((r) => setTimeout(r, 700));
+      const { isSupabaseConfigured, supabase } = await import('@/lib/supabase');
+      if (!isSupabaseConfigured || !user?.id) {
+        throw new Error('Sesi tidak valid');
+      }
+
+      const { error: insertError } = await supabase.from('complaints').insert({
+        user_id: user.id,
+        user_name: user.name || user.email || 'Warga',
+        description: description.trim(),
+        photo_url: photoAttached ? 'demo://bukti_pengaduan' : null,
+        status: 'open',
+      } as never);
+
+      if (insertError) throw insertError;
       setSubmitted(true);
     } catch {
       setError('Gagal mengirim pengaduan. Coba lagi.');

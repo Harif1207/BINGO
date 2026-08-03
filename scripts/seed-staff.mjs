@@ -148,13 +148,24 @@ async function createStaff(account) {
   } catch (err) {
     if (role === 'admin') {
       console.warn(
-        `  ⚠ Belum bisa set role admin. Jalankan 004_admin_role_staff_rls.sql lalu ulang: node scripts/seed-staff.mjs`
+        `  ⚠ Belum bisa set role admin. Jalankan 004a→004b→005 lalu ulang: node scripts/seed-staff.mjs`
       );
       console.warn(`  ${err.message}`);
     } else {
       throw err;
     }
   }
+
+  // Mirror role into JWT metadata so login still routes correctly if
+  // profiles RLS briefly breaks (e.g. infinite recursion before 006).
+  await adminFetch(`/admin/users/${userId}`, {
+    method: 'PUT',
+    body: JSON.stringify({
+      user_metadata: { name, role },
+      app_metadata: { role },
+    }),
+  });
+  console.log(`  → auth metadata.role = ${role}`);
 }
 
 try {

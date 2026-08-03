@@ -116,8 +116,10 @@ Supabase Auth mengirim **link konfirmasi email** (bukan OTP angka), kecuali Anda
 
 Warga daftar dari app. **Petugas/admin TIDAK bisa self-register** — dibuat di DB:
 
-1. Jalankan `supabase/migrations/004_admin_role_staff_rls.sql`
-2. Lalu salah satu:
+1. Jalankan berurutan: `004a` → `004b` → `005` (lihat file di `supabase/migrations/`)
+2. **Wajib** jalankan juga `006_fix_profiles_rls_recursion.sql`  
+   (tanpa ini, SELECT `profiles` error *infinite recursion* → app fallback role warga)
+3. Lalu seed staff:
    - SQL: `supabase/seed_staff.sql`, atau
    - CLI: `node scripts/seed-staff.mjs`
 
@@ -126,6 +128,8 @@ Warga daftar dari app. **Petugas/admin TIDAK bisa self-register** — dibuat di 
 | admin@bingo.palembang | BingoAdmin2026! | admin |
 | petugas1@bingo.palembang | BingoPetugas2026! | collector |
 | petugas2@bingo.palembang | BingoPetugas2026! | collector |
+
+Setelah login admin/petugas: **logout penuh** lalu masuk lagi agar sesi JWT membaca role baru.
 
 ---
 
@@ -264,6 +268,7 @@ await supabase.from('pickup_requests').insert({
 | `Supabase belum dikonfigurasi` | Pastikan `.env` ada & restart Expo dengan `--clear` |
 | `Invalid login credentials` | Cek email/password, atau konfirmasi email dulu |
 | `Profil pengguna tidak ditemukan` | Trigger `handle_new_user` belum jalan — ulangi migration |
+| Login admin/petugas tapi UI warga | Jalankan `006_fix_profiles_rls_recursion.sql`, lalu logout & login ulang |
 | `Akun ini bukan akun petugas` | Role saat daftar beda dengan role saat login |
 | RLS error / permission denied | Pastikan user sudah login (`auth.uid()` tidak null) |
 | Realtime tidak update | Cek tabel sudah ditambahkan ke publication (ada di migration) |

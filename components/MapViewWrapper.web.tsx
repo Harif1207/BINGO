@@ -1,36 +1,39 @@
 import React from 'react';
 import { View, Text, StyleSheet, ViewProps } from 'react-native';
+import { Map as MapIcon } from 'lucide-react-native';
 
-/**
- * Web stub — react-native-maps is native-only and crashes the web bundle.
- */
 type WebMapProps = ViewProps & {
+  bins?: unknown[];
+  markers?: unknown[];
   initialRegion?: {
     latitude: number;
     longitude: number;
     latitudeDelta?: number;
     longitudeDelta?: number;
   };
+  userLocation?: { latitude: number; longitude: number } | null;
   children?: React.ReactNode;
 };
 
-export const MapViewWrapper: React.FC<WebMapProps> = ({
-  style,
-  children,
-  ...props
-}) => {
+/**
+ * Web placeholder — interactive OSM Leaflet is optimized for the Mobile APK.
+ * (Expo web WebView/Leaflet CDN is less reliable in the phone-frame preview.)
+ */
+export const MapViewWrapper: React.FC<WebMapProps> = ({ style }) => {
   return (
-    <View style={[styles.map, style]} {...props}>
-      <Text style={styles.title}>Peta (Web Preview)</Text>
-      <Text style={styles.sub}>
-        Maps penuh tersedia di Android / iOS. Gunakan Expo Go atau device untuk peta live.
-      </Text>
-      <View style={styles.list}>{children}</View>
+    <View style={[styles.map, style]}>
+      <View style={styles.card}>
+        <MapIcon size={36} color="#001f11" />
+        <Text style={styles.title}>Map is optimized for the Mobile APK</Text>
+        <Text style={styles.sub}>
+          Buka APK Android untuk peta OpenStreetMap interaktif (tanpa Google Maps
+          API key). Di web, gunakan daftar tong / chip di layar Bins.
+        </Text>
+      </View>
     </View>
   );
 };
 
-/** Minimal Marker stub so screens keep compiling on web */
 export const Marker: React.FC<{
   coordinate?: { latitude: number; longitude: number };
   title?: string;
@@ -38,14 +41,11 @@ export const Marker: React.FC<{
   pinColor?: string;
   onPress?: () => void;
   children?: React.ReactNode;
-}> = ({ title, description, pinColor = '#10B981', onPress }) => (
-  <View style={styles.markerRow}>
-    <View style={[styles.dot, { backgroundColor: pinColor }]} />
-    <Text style={styles.markerText} onPress={onPress}>
-      {title || 'Marker'}
-      {description ? ` · ${description}` : ''}
-    </Text>
-  </View>
+}> = ({ title, description, onPress }) => (
+  <Text style={styles.markerText} onPress={onPress}>
+    {title || 'Marker'}
+    {description ? ` · ${description}` : ''}
+  </Text>
 );
 
 export const Callout: React.FC<{ children?: React.ReactNode }> = ({ children }) => (
@@ -55,39 +55,35 @@ export const Callout: React.FC<{ children?: React.ReactNode }> = ({ children }) 
 const styles = StyleSheet.create({
   map: {
     flex: 1,
-    backgroundColor: '#072e1c',
+    backgroundColor: '#e8eef2',
     padding: 16,
     justifyContent: 'center',
   },
+  card: {
+    backgroundColor: '#fff',
+    borderRadius: 12,
+    padding: 24,
+    alignItems: 'center',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(25,28,29,0.12)',
+  },
   title: {
-    color: '#fff',
+    marginTop: 14,
     fontSize: 16,
     fontWeight: '700',
-    marginBottom: 6,
+    color: '#001f11',
+    textAlign: 'center',
   },
   sub: {
-    color: '#9CA3AF',
-    fontSize: 12,
-    marginBottom: 12,
-    lineHeight: 18,
-  },
-  list: {
-    maxHeight: 280,
-  },
-  markerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  dot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    marginRight: 8,
+    marginTop: 8,
+    fontSize: 13,
+    color: '#717972',
+    textAlign: 'center',
+    lineHeight: 19,
   },
   markerText: {
-    color: '#D1D5DB',
+    color: '#414943',
     fontSize: 12,
-    flex: 1,
+    marginTop: 6,
   },
 });
