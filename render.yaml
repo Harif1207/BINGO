@@ -1,0 +1,38 @@
+# BinGo! MQTT → Supabase bridge — Render Free
+# Deploy: Dashboard → New → Blueprint → pilih repo ini
+# Lalu isi Environment Variables (secrets) di dashboard.
+
+services:
+  - type: web
+    name: bingo-mqtt-bridge
+    runtime: node
+    plan: free
+    region: singapore
+    rootDir: workers/mqtt-bridge
+    buildCommand: npm install --omit=dev
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: LOG_LEVEL
+        value: info
+      - key: MQTT_TOPIC
+        value: bingo/sensor/+/status
+      - key: MQTT_CLIENT_ID
+        value: bingo-supabase-bridge-render
+      - key: BIN_HEIGHT_CM
+        value: "35"
+      - key: SAFE_MARGIN_CM
+        value: "5"
+      # Secrets — isi di Render Dashboard (Jangan commit nilai asli)
+      - key: MQTT_BROKER_URL
+        sync: false
+      - key: MQTT_USERNAME
+        sync: false
+      - key: MQTT_PASSWORD
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
