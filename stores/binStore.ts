@@ -7,6 +7,21 @@ import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 type SmartBinRow = Database['public']['Tables']['smart_bins']['Row'];
 type NotificationCallback = (bin: SmartBin) => void;
 
+/** Thesis scope: warga hanya melihat tong kampus IGM / UIGM. */
+export function isIgmCampusBin(row: Pick<SmartBinRow, 'name' | 'address'> | SmartBin): boolean {
+  const haystack = `${row.name ?? ''} ${'address' in row ? row.address ?? '' : ''} ${
+    'location' in row && row.location?.address ? row.location.address : ''
+  }`.toUpperCase();
+  return (
+    haystack.includes('IGM') ||
+    haystack.includes('UIGM') ||
+    haystack.includes('INDO GLOBAL')
+  );
+}
+
+const IGM_OR_FILTER =
+  'name.ilike.%IGM%,name.ilike.%UIGM%,address.ilike.%IGM%,address.ilike.%UIGM%,address.ilike.%Indo Global%';
+
 interface BinState {
   bins: SmartBin[];
   selectedBin: SmartBin | null;
@@ -106,11 +121,14 @@ export const useBinStore = create<BinState>((set, get) => ({
       const { data, error } = await supabase
         .from('smart_bins')
         .select('*')
+        .or(IGM_OR_FILTER)
         .order('fill_level', { ascending: false });
 
       if (error) throw error;
 
-      const bins = (data ?? []).map(mapRowToSmartBin);
+      const bins = (data ?? [])
+        .filter(isIgmCampusBin)
+        .map(mapRowToSmartBin);
       set({ bins, isLoading: false, error: null });
     } catch (err) {
       const message =
@@ -152,6 +170,8 @@ export const useBinStore = create<BinState>((set, get) => ({
 
           const row = payload.new as SmartBinRow;
           if (!row?.id) return;
+          // Abaikan update tong di luar kampus IGM
+          if (!isIgmCampusBin(row)) return;
 
           const mapped = mapRowToSmartBin(row);
           const oldBin = get().bins.find((b) => b.id === mapped.id);

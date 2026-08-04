@@ -15,8 +15,7 @@ import { Button, Input, Card } from '@/components';
 import { useAuthStore } from '@/stores/authStore';
 
 /**
- * Reset password via Supabase Auth email link only.
- * (Alur PIN admin / AsyncStorage password sudah dihapus — tidak aman.)
+ * Reset password via Supabase Auth email link (enterprise-standard, no SMS OTP cost).
  */
 export default function ForgotPasswordScreen() {
   const router = useRouter();
@@ -38,12 +37,13 @@ export default function ForgotPasswordScreen() {
 
     setIsLoading(true);
     try {
-      const result = await forgotPassword(email);
+      // authStore → supabase.auth.resetPasswordForEmail(email)
+      const result = await forgotPassword(email.trim());
       if (result.success) {
         Alert.alert(
           'Cek Email',
           result.message ||
-            'Link reset password telah dikirim. Buka email Anda lalu buat password baru.',
+            'Tautan reset password telah dikirim ke email Anda. Buka tautan tersebut untuk membuat password baru.',
           [{ text: 'OK', onPress: () => router.replace('/(auth)/login') }]
         );
       } else {
@@ -82,7 +82,7 @@ export default function ForgotPasswordScreen() {
             </View>
             <Text className="text-white text-2xl font-bold">Lupa Password</Text>
             <Text className="text-white/70 text-center mt-2 px-4">
-              Kami kirim link reset ke email terdaftar (Supabase Auth).
+              Kami kirim tautan reset ke email terdaftar. Tidak memakai OTP SMS.
             </Text>
           </View>
 
@@ -100,7 +100,7 @@ export default function ForgotPasswordScreen() {
               className="mt-5"
               onPress={handleRequestReset}
               isLoading={isLoading}
-              title="Kirim Link Reset"
+              title="Kirim Tautan Reset ke Email"
             />
             <TouchableOpacity
               className="mt-4 items-center"

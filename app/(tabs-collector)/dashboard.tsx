@@ -32,6 +32,7 @@ import { useThemeStore, getThemeColors } from '@/stores/themeStore';
 import { useLanguageStore } from '@/stores/languageStore';
 import { Task } from '@/types';
 import { formatFillLevel } from '@/utils/binHelpers';
+import { publishDriverLocation } from '@/services/driverLocation';
 
 /** Thesis: sopir must complete pickup within 1 hour after accept */
 const SLA_MS = 60 * 60 * 1000;
@@ -106,7 +107,9 @@ export default function CollectorDashboardScreen() {
     subscribeToTasks();
     fetchBins();
     subscribeToBins();
-  }, [fetchTasks, subscribeToTasks, fetchBins, subscribeToBins]);
+    // Non-blocking GPS ping for admin map
+    publishDriverLocation(user?.id);
+  }, [fetchTasks, subscribeToTasks, fetchBins, subscribeToBins, user?.id]);
 
   useEffect(() => {
     if (!notice) return;
@@ -118,6 +121,13 @@ export default function CollectorDashboardScreen() {
     const id = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(id);
   }, []);
+
+  // Refresh driver pin periodically while dashboard is open (still non-blocking)
+  useEffect(() => {
+    if (!user?.id) return;
+    const id = setInterval(() => publishDriverLocation(user.id), 90_000);
+    return () => clearInterval(id);
+  }, [user?.id]);
 
   const newTasks = tasks.filter((t) => t.status === 'new');
   const inProgressTasks = tasks.filter((t) => t.status === 'in-progress');
@@ -133,6 +143,7 @@ export default function CollectorDashboardScreen() {
 
   const onRefresh = async () => {
     setRefreshing(true);
+    publishDriverLocation(user?.id);
     await Promise.all([fetchTasks(), fetchBins()]);
     setRefreshing(false);
   };
@@ -144,6 +155,7 @@ export default function CollectorDashboardScreen() {
     setBusyId(task.id);
     try {
       await acceptTask(task.id);
+      publishDriverLocation(user?.id);
       setAcceptedAtMap((prev) => ({ ...prev, [task.id]: Date.now() }));
       setSelectedTab('in-progress');
       setNotice({

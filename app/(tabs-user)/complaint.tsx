@@ -1,3 +1,6 @@
+/**
+ * UC Pengaduan (Warga) — foto nyata via expo-image-picker → Supabase complaints.
+ */
 import React, { useState } from 'react';
 import {
   View,
@@ -7,9 +10,14 @@ import {
   TouchableOpacity,
   StyleSheet,
   ActivityIndicator,
+  Image,
+  Alert,
+  Platform,
+  ActionSheetIOS,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
+import * as ImagePicker from 'expo-image-picker';
 import {
   ArrowLeft,
   Camera,
@@ -19,25 +27,74 @@ import {
 } from 'lucide-react-native';
 import { GlassCard } from '@/components';
 import { useAuthStore } from '@/stores/authStore';
+import { resolveComplaintPhotoUrl } from '@/services/complaintPhotoUpload';
 
-/**
- * UC Pengaduan (Warga) — thesis activity diagram.
- * Forest / GlassCard / Obsidian Eco-Professional.
- * Photo is mock-upload for demo (camera icon) until storage pipeline lands.
- */
 export default function ComplaintScreen() {
   const router = useRouter();
   const user = useAuthStore((s) => s.user);
 
   const [description, setDescription] = useState('');
-  const [photoAttached, setPhotoAttached] = useState(false);
+  const [photoUri, setPhotoUri] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const handleMockPhoto = () => {
-    setPhotoAttached(true);
-    setError(null);
+  const pickFromCamera = async () => {
+    const { status } = await ImagePicker.requestCameraPermissionsAsync();
+    if (status !== 'granted') {
+      setError('Izin kamera diperlukan untuk foto bukti.');
+      return;
+    }
+    const result = await ImagePicker.launchCameraAsync({
+      mediaTypes: ['images'],
+      quality: 0.75,
+      allowsEditing: true,
+      aspect: [4, 3],
+    });
+    if (!result.canceled && result.assets[0]?.uri) {
+      setPhotoUri(result.assets[0].uri);
+      setError(null);
+    }
+  };
+
+  const pickFromLibrary = async () => {
+    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (status !== 'granted') {
+      setError('Izin galeri diperlukan untuk memilih foto.');
+      return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      quality: 0.75,
+      allowsEditing: true,
+      aspect: [4, 3],
+    });
+    if (!result.canceled && result.assets[0]?.uri) {
+      setPhotoUri(result.assets[0].uri);
+      setError(null);
+    }
+  };
+
+  const handlePickPhoto = () => {
+    if (Platform.OS === 'ios') {
+      ActionSheetIOS.showActionSheetWithOptions(
+        {
+          options: ['Batal', 'Ambil foto', 'Pilih dari galeri'],
+          cancelButtonIndex: 0,
+        },
+        (index) => {
+          if (index === 1) void pickFromCamera();
+          if (index === 2) void pickFromLibrary();
+        }
+      );
+      return;
+    }
+
+    Alert.alert('Foto bukti', 'Pilih sumber foto', [
+      { text: 'Batal', style: 'cancel' },
+      { text: 'Kamera', onPress: () => void pickFromCamera() },
+      { text: 'Galeri', onPress: () => void pickFromLibrary() },
+    ]);
   };
 
   const handleSubmit = async () => {
@@ -46,30 +103,39 @@ export default function ComplaintScreen() {
       setError('Deskripsi pengaduan minimal 10 karakter');
       return;
     }
-    if (!photoAttached) {
-      setError('Lampirkan foto bukti (tombol kamera)');
+    if (!photoUri) {
+      setError('Lampirkan foto bukti (kamera atau galeri)');
+      return;
+    }
+    if (!user?.id) {
+      setError('Sesi tidak valid — login ulang');
       return;
     }
 
     setSubmitting(true);
     try {
       const { isSupabaseConfigured, supabase } = await import('@/lib/supabase');
-      if (!isSupabaseConfigured || !user?.id) {
-        throw new Error('Sesi tidak valid');
+      if (!isSupabaseConfigured) {
+        throw new Error('Supabase belum dikonfigurasi');
       }
+
+      const photoUrl = await resolveComplaintPhotoUrl({
+        localUri: photoUri,
+        userId: user.id,
+      });
 
       const { error: insertError } = await supabase.from('complaints').insert({
         user_id: user.id,
         user_name: user.name || user.email || 'Warga',
         description: description.trim(),
-        photo_url: photoAttached ? 'demo://bukti_pengaduan' : null,
+        photo_url: photoUrl,
         status: 'open',
       } as never);
 
       if (insertError) throw insertError;
       setSubmitted(true);
-    } catch {
-      setError('Gagal mengirim pengaduan. Coba lagi.');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Gagal mengirim pengaduan. Coba lagi.');
     } finally {
       setSubmitting(false);
     }
@@ -87,7 +153,7 @@ export default function ComplaintScreen() {
         </TouchableOpacity>
         <View style={styles.flex1}>
           <Text style={styles.title}>Pengaduan</Text>
-          <Text style={styles.subtitle}>Use case warga · bukti foto</Text>
+          <Text style={styles.subtitle}>Use case warga · bukti foto nyata</Text>
         </View>
       </View>
 
@@ -120,7 +186,7 @@ export default function ComplaintScreen() {
                 <MessageSquareWarning size={18} color="#2ECC71" />
                 <Text style={styles.infoText}>
                   Laporkan layanan terlambat, tong rusak, atau masalah
-                  kebersihan di lingkungan Anda.
+                  kebersihan di kampus IGM.
                 </Text>
               </View>
             </GlassCard>
@@ -140,21 +206,16 @@ export default function ComplaintScreen() {
 
             <Text style={styles.label}>FOTO BUKTI</Text>
             <TouchableOpacity
-              style={[
-                styles.photoBtn,
-                photoAttached && styles.photoBtnDone,
-              ]}
-              onPress={handleMockPhoto}
+              style={[styles.photoBtn, photoUri ? styles.photoBtnDone : null]}
+              onPress={handlePickPhoto}
               activeOpacity={0.88}
             >
-              {photoAttached ? (
+              {photoUri ? (
                 <>
-                  <ImageIcon size={22} color="#6bfe9c" />
+                  <Image source={{ uri: photoUri }} style={styles.thumb} />
                   <View style={styles.flex1}>
                     <Text style={styles.photoTitleDone}>Foto terlampir</Text>
-                    <Text style={styles.photoSub}>
-                      bukti_pengaduan_mock.jpg (demo)
-                    </Text>
+                    <Text style={styles.photoSub}>Ketuk untuk ganti (kamera/galeri)</Text>
                   </View>
                   <CheckCircle2 size={18} color="#6bfe9c" />
                 </>
@@ -166,9 +227,10 @@ export default function ComplaintScreen() {
                   <View style={styles.flex1}>
                     <Text style={styles.photoTitle}>Ambil / unggah foto</Text>
                     <Text style={styles.photoSub}>
-                      Wajib sebagai bukti pengaduan
+                      Kamera atau galeri — wajib sebagai bukti
                     </Text>
                   </View>
+                  <ImageIcon size={18} color="#75a085" />
                 </>
               )}
             </TouchableOpacity>
@@ -269,6 +331,7 @@ const styles = StyleSheet.create({
     minHeight: 72,
     borderRadius: 8,
     paddingHorizontal: 16,
+    paddingVertical: 10,
     marginBottom: 20,
     backgroundColor: 'rgba(10, 54, 34, 0.92)',
     borderWidth: 1,
@@ -277,6 +340,12 @@ const styles = StyleSheet.create({
   photoBtnDone: {
     borderColor: 'rgba(107, 254, 156, 0.45)',
     backgroundColor: 'rgba(46, 204, 113, 0.08)',
+  },
+  thumb: {
+    width: 52,
+    height: 52,
+    borderRadius: 8,
+    backgroundColor: '#0a3622',
   },
   cameraIcon: {
     width: 44,

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -8,21 +8,28 @@ import {
   ActivityIndicator,
   RefreshControl,
   Platform,
+  Image,
+  Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useRouter } from 'expo-router';
 import * as Location from 'expo-location';
+import * as ImagePicker from 'expo-image-picker';
 import {
   Navigation,
   MapPin,
   Clock,
   Camera,
+  CheckCircle2,
+  Image as ImageIcon,
+  X,
 } from 'lucide-react-native';
 import { OsmMap } from '@/components/OsmMap';
 import { NoticeBanner } from '@/components';
 import { useTaskStore } from '@/stores/taskStore';
 import { openNavigation } from '@/utils/openNavigation';
 import { PALEMBANG_CENTER } from '@/constants/palembangLocations';
+import { Task } from '@/types';
 
 const C = {
   bg: '#f8f9fa',
@@ -35,15 +42,25 @@ const C = {
   warn: '#F59E0B',
 };
 
+/** Prefer DB address only — never reverse-geocode for display. */
+function taskAddress(task: Task): string {
+  return (task.address || task.location?.address || '').trim();
+}
+
 export default function CollectorRouteScreen() {
   const router = useRouter();
   const tasks = useTaskStore((s) => s.tasks);
   const fetchTasks = useTaskStore((s) => s.fetchTasks);
+  const completeTask = useTaskStore((s) => s.completeTask);
   const isLoading = useTaskStore((s) => s.isLoading);
 
   const [location, setLocation] = useState<Location.LocationObject | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+
+  const [completeTarget, setCompleteTarget] = useState<Task | null>(null);
+  const [photoUri, setPhotoUri] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   const activeTasks = useMemo(
     () => tasks.filter((t) => t.status === 'in-progress' || t.status === 'new'),
@@ -86,7 +103,7 @@ export default function CollectorRouteScreen() {
     id: t.id,
     latitude: t.location.latitude,
     longitude: t.location.longitude,
-    title: t.address || t.description,
+    title: taskAddress(t) || t.description,
     color: t.status === 'in-progress' ? '#F59E0B' : '#2ECC71',
   }));
 
@@ -112,12 +129,80 @@ export default function CollectorRouteScreen() {
     if (!ok) setNotice('Tidak bisa membuka aplikasi peta di perangkat ini.');
   };
 
+  const openComplete = (task: Task) => {
+    setCompleteTarget(task);
+    setPhotoUri(null);
+    setNotice(null);
+  };
+
+  const closeComplete = () => {
+    if (busy) return;
+    setCompleteTarget(null);
+    setPhotoUri(null);
+  };
+
+  const pickPhoto = async (fromCamera: boolean) => {
+    try {
+      if (fromCamera) {
+        const { status } = await ImagePicker.requestCameraPermissionsAsync();
+        if (status !== 'granted') {
+          setNotice('Izin kamera diperlukan untuk foto bukti.');
+          return;
+        }
+      } else {
+        const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (status !== 'granted') {
+          setNotice('Izin galeri diperlukan.');
+          return;
+        }
+      }
+      const result = fromCamera
+        ? await ImagePicker.launchCameraAsync({
+            mediaTypes: ['images'],
+            quality: 0.75,
+            allowsEditing: true,
+            aspect: [4, 3],
+          })
+        : await ImagePicker.launchImageLibraryAsync({
+            mediaTypes: ['images'],
+            quality: 0.75,
+            allowsEditing: true,
+            aspect: [4, 3],
+          });
+      if (!result.canceled && result.assets[0]?.uri) {
+        setPhotoUri(result.assets[0].uri);
+      }
+    } catch {
+      setNotice('Gagal mengambil foto.');
+    }
+  };
+
+  const handleFinish = async () => {
+    if (!completeTarget) return;
+    if (!photoUri) {
+      setNotice('Ambil foto bukti sebelum menyelesaikan tugas.');
+      return;
+    }
+    setBusy(true);
+    try {
+      await completeTask(completeTarget.id, photoUri);
+      setCompleteTarget(null);
+      setPhotoUri(null);
+      setNotice('Tugas selesai. Tong dikosongkan & daftar diperbarui.');
+      router.replace('/(tabs-collector)/dashboard');
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : 'Gagal menyelesaikan tugas');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <SafeAreaView style={styles.root} edges={['top']}>
       <View style={styles.header}>
         <Text style={styles.title}>Rute Aktif</Text>
         <Text style={styles.sub}>
-          {activeTasks.length} tugas · peta OpenStreetMap (gratis)
+          {activeTasks.length} tugas · alamat dari database · OSM
         </Text>
       </View>
 
@@ -164,76 +249,138 @@ export default function CollectorRouteScreen() {
             <MapPin size={36} color={C.muted} />
             <Text style={styles.emptyTitle}>Belum ada rute</Text>
             <Text style={styles.emptyBody}>
-              Ambil tugas di Dashboard atau tab Pickup, lalu kembali ke sini.
+              Ambil tugas di Dashboard, lalu kembali ke sini untuk navigasi & selesai.
             </Text>
           </View>
         ) : (
-          activeTasks.map((task) => (
-            <View key={task.id} style={styles.card}>
-              <View style={styles.cardTop}>
-                <View
-                  style={[
-                    styles.badge,
-                    {
-                      backgroundColor:
-                        task.status === 'in-progress' ? '#FEF3C7' : '#D1FAE5',
-                    },
-                  ]}
-                >
-                  <Text
-                    style={{
-                      color: task.status === 'in-progress' ? C.warn : C.forest,
-                      fontWeight: '700',
-                      fontSize: 11,
-                    }}
+          activeTasks.map((task) => {
+            const addr = taskAddress(task);
+            const isCompleting = completeTarget?.id === task.id;
+            return (
+              <View key={task.id} style={styles.card}>
+                <View style={styles.cardTop}>
+                  <View
+                    style={[
+                      styles.badge,
+                      {
+                        backgroundColor:
+                          task.status === 'in-progress' ? '#FEF3C7' : '#D1FAE5',
+                      },
+                    ]}
                   >
-                    {task.status === 'in-progress' ? 'BERJALAN' : 'BARU'}
-                  </Text>
-                </View>
-                {nextTask?.id === task.id && distanceKm != null ? (
-                  <View style={styles.metaRow}>
-                    <Clock size={14} color={C.muted} />
-                    <Text style={styles.meta}>
-                      ~{distanceKm.toFixed(1)} km · ~{Math.max(1, Math.round((distanceKm / 30) * 60))} mnt
+                    <Text
+                      style={{
+                        color: task.status === 'in-progress' ? C.warn : C.forest,
+                        fontWeight: '700',
+                        fontSize: 11,
+                      }}
+                    >
+                      {task.status === 'in-progress' ? 'BERJALAN' : 'BARU'}
                     </Text>
                   </View>
-                ) : null}
+                  {nextTask?.id === task.id && distanceKm != null ? (
+                    <View style={styles.metaRow}>
+                      <Clock size={14} color={C.muted} />
+                      <Text style={styles.meta}>
+                        ~{distanceKm.toFixed(1)} km · ~
+                        {Math.max(1, Math.round((distanceKm / 30) * 60))} mnt
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
+
+                <Text style={styles.cardTitle} numberOfLines={3}>
+                  {addr || 'Alamat tidak tersedia di database'}
+                </Text>
+                <Text style={styles.cardDesc} numberOfLines={2}>
+                  {task.description}
+                </Text>
+
+                {!isCompleting ? (
+                  <View style={styles.actions}>
+                    <TouchableOpacity
+                      style={styles.navBtn}
+                      onPress={() =>
+                        handleNavigate(
+                          task.location.latitude,
+                          task.location.longitude,
+                          addr || 'Pickup BinGo'
+                        )
+                      }
+                    >
+                      <Navigation size={18} color="#fff" />
+                      <Text style={styles.navText}>Navigasi</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.photoBtn}
+                      onPress={() => openComplete(task)}
+                    >
+                      <Camera size={18} color={C.forest} />
+                      <Text style={styles.photoText}>Selesaikan</Text>
+                    </TouchableOpacity>
+                  </View>
+                ) : (
+                  <View style={styles.completePanel}>
+                    <View style={styles.completeHead}>
+                      <Text style={styles.completeTitle}>Bukti & selesaikan</Text>
+                      <TouchableOpacity onPress={closeComplete} hitSlop={12}>
+                        <X size={18} color={C.muted} />
+                      </TouchableOpacity>
+                    </View>
+
+                    {photoUri ? (
+                      <Image source={{ uri: photoUri }} style={styles.preview} />
+                    ) : (
+                      <View style={styles.previewEmpty}>
+                        <ImageIcon size={28} color={C.muted} />
+                        <Text style={styles.meta}>Belum ada foto bukti</Text>
+                      </View>
+                    )}
+
+                    <View style={styles.actions}>
+                      {Platform.OS !== 'web' ? (
+                        <TouchableOpacity
+                          style={styles.photoBtn}
+                          onPress={() => pickPhoto(true)}
+                        >
+                          <Camera size={16} color={C.forest} />
+                          <Text style={styles.photoText}>Kamera</Text>
+                        </TouchableOpacity>
+                      ) : null}
+                      <TouchableOpacity
+                        style={styles.photoBtn}
+                        onPress={() => pickPhoto(false)}
+                      >
+                        <ImageIcon size={16} color={C.forest} />
+                        <Text style={styles.photoText}>Galeri</Text>
+                      </TouchableOpacity>
+                    </View>
+
+                    <TouchableOpacity
+                      style={[styles.finishBtn, busy && { opacity: 0.7 }]}
+                      disabled={busy}
+                      onPress={() => {
+                        if (!photoUri) {
+                          Alert.alert('Foto wajib', 'Ambil atau pilih foto bukti dulu.');
+                          return;
+                        }
+                        void handleFinish();
+                      }}
+                    >
+                      {busy ? (
+                        <ActivityIndicator color="#fff" />
+                      ) : (
+                        <>
+                          <CheckCircle2 size={18} color="#fff" />
+                          <Text style={styles.finishText}>Selesaikan</Text>
+                        </>
+                      )}
+                    </TouchableOpacity>
+                  </View>
+                )}
               </View>
-              <Text style={styles.cardTitle} numberOfLines={2}>
-                {task.address || task.description}
-              </Text>
-              <Text style={styles.cardDesc} numberOfLines={2}>
-                {task.description}
-              </Text>
-              <View style={styles.actions}>
-                <TouchableOpacity
-                  style={styles.navBtn}
-                  onPress={() =>
-                    handleNavigate(
-                      task.location.latitude,
-                      task.location.longitude,
-                      task.address || 'Pickup BinGo'
-                    )
-                  }
-                >
-                  <Navigation size={18} color="#fff" />
-                  <Text style={styles.navText}>Navigasi</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={styles.photoBtn}
-                  onPress={() =>
-                    router.push({
-                      pathname: '/(tabs-collector)/pickup',
-                      params: { taskId: task.id },
-                    })
-                  }
-                >
-                  <Camera size={18} color={C.forest} />
-                  <Text style={styles.photoText}>Foto & Selesai</Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-          ))
+            );
+          })
         )}
       </ScrollView>
     </SafeAreaView>
@@ -260,7 +407,12 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: C.border,
   },
-  cardTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 },
+  cardTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
   badge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   meta: { fontSize: 12, color: C.muted },
@@ -289,4 +441,39 @@ const styles = StyleSheet.create({
     borderRadius: 12,
   },
   photoText: { color: C.forest, fontWeight: '700', fontSize: 14 },
+  completePanel: {
+    marginTop: 4,
+    gap: 10,
+    paddingTop: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: C.border,
+  },
+  completeHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  completeTitle: { fontSize: 14, fontWeight: '700', color: C.primary },
+  preview: { width: '100%', height: 180, borderRadius: 12, backgroundColor: '#eee' },
+  previewEmpty: {
+    height: 120,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: C.border,
+    borderStyle: 'dashed',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  finishBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: C.primary,
+    paddingVertical: 14,
+    borderRadius: 12,
+    minHeight: 48,
+  },
+  finishText: { color: '#fff', fontWeight: '700', fontSize: 15 },
 });

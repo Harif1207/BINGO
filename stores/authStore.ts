@@ -387,7 +387,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (error) throw error;
       return {
         success: true,
-        message: 'Link reset password telah dikirim ke email Anda.',
+        message:
+          'Tautan reset password telah dikirim ke email Anda. Buka tautan untuk membuat password baru.',
       };
     } catch (err) {
       const message =

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -19,12 +19,35 @@ import {
   Recycle,
   CheckCircle2,
   Trash2,
+  Radio,
+  Activity,
 } from 'lucide-react-native';
 import { useAuthStore } from '@/stores/authStore';
 import { useTaskStore } from '@/stores/taskStore';
+import { useBinStore } from '@/stores/binStore';
 import { useThemeStore, getThemeColors } from '@/stores/themeStore';
 import { useLanguageStore } from '@/stores/languageStore';
 import RequestPickupModal from './RequestPickupModal';
+
+const MAX_PAYLOAD_CM = 30;
+
+function heightFromFill(fillLevel: number): number {
+  return Math.round((Math.max(0, Math.min(100, fillLevel)) / 100) * MAX_PAYLOAD_CM);
+}
+
+function heightCategory(heightCm: number): {
+  label: string;
+  color: string;
+  bg: string;
+} {
+  if (heightCm <= 10) {
+    return { label: 'Kategori Aman', color: '#059669', bg: 'rgba(46,204,113,0.15)' };
+  }
+  if (heightCm <= 20) {
+    return { label: 'Kategori Sedang', color: '#D97706', bg: 'rgba(245,158,11,0.18)' };
+  }
+  return { label: 'Kategori Penuh', color: '#DC2626', bg: 'rgba(186,26,26,0.15)' };
+}
 
 function timeAgo(date: Date): string {
   const ms = Date.now() - new Date(date).getTime();
@@ -56,6 +79,22 @@ export default function UserHomeScreen() {
 
   const [showPickupModal, setShowPickupModal] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+
+  const bins = useBinStore((s) => s.bins);
+  const fetchBins = useBinStore((s) => s.fetchBins);
+  const subscribeToBins = useBinStore((s) => s.subscribeToBins);
+  const binsLive = useBinStore((s) => s.isSubscribed);
+
+  useEffect(() => {
+    void fetchBins();
+    subscribeToBins();
+  }, [fetchBins, subscribeToBins]);
+
+  const monitoredBins = useMemo(() => {
+    return [...bins]
+      .sort((a, b) => b.fillLevel - a.fillLevel)
+      .slice(0, 4);
+  }, [bins]);
 
   const ecoPoints = user?.bingoPoints ?? 0;
   const nextTierPts = Math.max(0, 1000 - (ecoPoints % 1000));
@@ -96,7 +135,10 @@ export default function UserHomeScreen() {
   const onRefresh = async () => {
     setRefreshing(true);
     try {
-      await useTaskStore.getState().fetchMyPickupRequests();
+      await Promise.all([
+        useTaskStore.getState().fetchMyPickupRequests(),
+        fetchBins(),
+      ]);
     } finally {
       setRefreshing(false);
     }
@@ -168,6 +210,99 @@ export default function UserHomeScreen() {
           <View style={styles.progressTrack}>
             <View style={[styles.progressFill, { width: `${progressPct}%` }]} />
           </View>
+        </View>
+
+        <View
+          style={[
+            styles.iotCard,
+            { backgroundColor: cardBg, borderColor: cardBorder },
+            shadowStyle,
+          ]}
+        >
+          <View style={styles.iotHead}>
+            <View style={styles.iotHeadLeft}>
+              <View style={styles.iotPulse}>
+                <Radio size={16} color="#2ECC71" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.iotKicker, { color: muted }]}>
+                  LIVE MONITORING IOT
+                </Text>
+                <Text style={[styles.iotTitle, { color: text }]}>
+                  Tinggi sampah real-time
+                </Text>
+              </View>
+            </View>
+            <View
+              style={[
+                styles.liveChip,
+                {
+                  backgroundColor: binsLive
+                    ? 'rgba(46,204,113,0.18)'
+                    : `${muted}22`,
+                },
+              ]}
+            >
+              <Activity size={12} color={binsLive ? '#059669' : muted} />
+              <Text
+                style={[
+                  styles.liveChipText,
+                  { color: binsLive ? '#059669' : muted },
+                ]}
+              >
+                {binsLive ? 'LIVE' : 'SYNC'}
+              </Text>
+            </View>
+          </View>
+
+          {monitoredBins.length === 0 ? (
+            <Text style={[styles.iotEmpty, { color: muted }]}>
+              Belum ada tong IGM terhubung. Tarik untuk muat ulang.
+            </Text>
+          ) : (
+            monitoredBins.map((bin) => {
+              const heightCm = heightFromFill(bin.fillLevel);
+              const cat = heightCategory(heightCm);
+              const barPct = Math.min(100, (heightCm / MAX_PAYLOAD_CM) * 100);
+              return (
+                <View key={bin.id} style={styles.iotRow}>
+                  <View style={styles.iotRowTop}>
+                    <Text
+                      style={[styles.iotBinName, { color: text }]}
+                      numberOfLines={1}
+                    >
+                      {bin.name}
+                    </Text>
+                    <View style={[styles.catChip, { backgroundColor: cat.bg }]}>
+                      <Text style={[styles.catChipText, { color: cat.color }]}>
+                        {cat.label}
+                      </Text>
+                    </View>
+                  </View>
+                  <Text style={[styles.iotHeight, { color: text }]}>
+                    Tinggi Sampah:{' '}
+                    <Text style={{ color: cat.color, fontWeight: '800' }}>
+                      {heightCm} cm
+                    </Text>
+                    <Text style={{ color: muted, fontWeight: '500' }}>
+                      {' '}
+                      · {Math.round(bin.fillLevel)}%
+                    </Text>
+                  </Text>
+                  <View
+                    style={[styles.iotBarTrack, { backgroundColor: `${muted}22` }]}
+                  >
+                    <View
+                      style={[
+                        styles.iotBarFill,
+                        { width: `${barPct}%`, backgroundColor: cat.color },
+                      ]}
+                    />
+                  </View>
+                </View>
+              );
+            })
+          )}
         </View>
 
         <TouchableOpacity
@@ -425,6 +560,64 @@ const styles = StyleSheet.create({
     borderRadius: 3,
     backgroundColor: '#2ECC71',
   },
+  iotCard: {
+    borderRadius: 12,
+    borderWidth: 1,
+    padding: 16,
+    gap: 14,
+  },
+  iotHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  iotHeadLeft: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 },
+  iotPulse: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: 'rgba(46,204,113,0.15)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  iotKicker: {
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1.2,
+  },
+  iotTitle: { fontSize: 16, fontWeight: '700', marginTop: 2 },
+  liveChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  liveChipText: { fontSize: 10, fontWeight: '800', letterSpacing: 0.6 },
+  iotEmpty: { fontSize: 13, lineHeight: 18, textAlign: 'center', paddingVertical: 8 },
+  iotRow: { gap: 8, paddingTop: 4 },
+  iotRowTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  iotBinName: { flex: 1, fontSize: 14, fontWeight: '700' },
+  catChip: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  catChipText: { fontSize: 10, fontWeight: '800' },
+  iotHeight: { fontSize: 13, fontWeight: '600' },
+  iotBarTrack: {
+    height: 8,
+    borderRadius: 4,
+    overflow: 'hidden',
+  },
+  iotBarFill: { height: '100%', borderRadius: 4 },
   cta: {
     backgroundColor: '#111111',
     borderRadius: 8,

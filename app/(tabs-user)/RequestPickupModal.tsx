@@ -92,28 +92,31 @@ export default function RequestPickupModal({
     }
   }, [visible, fetchBins]);
 
+  const isBinCritical = (selectedBin?.fillLevel ?? 0) >= 90;
+
+  // Prefill tinggi dari IoT: isi% × 30cm max payload
+  useEffect(() => {
+    if (!selectedBin || volumeHeightCm) return;
+    const estimate = Math.max(
+      1,
+      Math.round((selectedBin.fillLevel / 100) * 30)
+    );
+    setVolumeHeightCm(String(estimate));
+  }, [selectedBin?.id]);
+
+  // Auto-pilih tong yang masih boleh request manual (bukan penuh)
   useEffect(() => {
     if (!visible) return;
     if (initialBinId && bins.some((b) => b.id === initialBinId)) {
       setSelectedBinId(initialBinId);
       return;
     }
-    // Auto-pilih tong paling kritis jika belum dipilih
     if (!selectedBinId && sortedBins.length > 0) {
-      const critical = sortedBins.find((b) => b.fillLevel >= 70) || sortedBins[0];
-      setSelectedBinId(critical.id);
+      const eligible =
+        sortedBins.find((b) => b.fillLevel < 90) || sortedBins[0];
+      setSelectedBinId(eligible.id);
     }
   }, [visible, initialBinId, bins, sortedBins, selectedBinId]);
-
-  // Prefill tinggi dari IoT: isi% × 35cm tong (estimasi), user boleh edit
-  useEffect(() => {
-    if (!selectedBin || volumeHeightCm) return;
-    const estimate = Math.max(
-      5,
-      Math.round((selectedBin.fillLevel / 100) * 35)
-    );
-    setVolumeHeightCm(String(estimate));
-  }, [selectedBin?.id]);
 
   const handleSubmit = async () => {
     setError(null);
@@ -123,8 +126,14 @@ export default function RequestPickupModal({
       setError('Pilih tong pintar terlebih dahulu');
       return;
     }
+    if (selectedBin.fillLevel >= 90) {
+      setError(
+        'Sistem Otomatis: Sensor telah mendeteksi penuh dan otomatis memanggil petugas. Input manual dinonaktifkan.'
+      );
+      return;
+    }
     if (!Number.isFinite(cm) || cm <= 0) {
-      setError('Masukkan tinggi volume sampah dalam cm (contoh: 45)');
+      setError('Masukkan tinggi volume sampah dalam cm (contoh: 15)');
       return;
     }
     if (cm > 200) {
@@ -262,6 +271,16 @@ export default function RequestPickupModal({
                   </View>
                 ) : null}
 
+                {isBinCritical ? (
+                  <View style={styles.autoBanner}>
+                    <AlertTriangle size={18} color="#fecaca" />
+                    <Text style={styles.autoBannerText}>
+                      Sistem Otomatis: Alat (Sensor) telah mendeteksi penuh dan
+                      otomatis memanggil petugas. Input manual dinonaktifkan.
+                    </Text>
+                  </View>
+                ) : null}
+
                 <Text style={styles.label}>JENIS SAMPAH</Text>
                 <View style={styles.typeRow}>
                   {WASTE_OPTIONS.map(({ type, label, Icon, color }) => {
@@ -313,15 +332,20 @@ export default function RequestPickupModal({
                 {error ? <Text style={styles.error}>{error}</Text> : null}
 
                 <TouchableOpacity
-                  style={styles.submit}
+                  style={[
+                    styles.submit,
+                    (submitting || isBinCritical) && styles.submitDisabled,
+                  ]}
                   onPress={handleSubmit}
-                  disabled={submitting}
+                  disabled={submitting || isBinCritical}
                   activeOpacity={0.9}
                 >
                   {submitting ? (
                     <ActivityIndicator color="#fff" />
                   ) : (
-                    <Text style={styles.submitText}>Kirim Request</Text>
+                    <Text style={styles.submitText}>
+                      {isBinCritical ? 'Request Manual Dinonaktifkan' : 'Kirim Request'}
+                    </Text>
                   )}
                 </TouchableOpacity>
               </ScrollView>
@@ -423,6 +447,24 @@ const styles = StyleSheet.create({
   },
   addrTitle: { color: '#fff', fontWeight: '700', fontSize: 14, marginBottom: 2 },
   addrBody: { color: '#75a085', fontSize: 12, lineHeight: 17 },
+  autoBanner: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    backgroundColor: 'rgba(186, 26, 26, 0.22)',
+    borderWidth: 1,
+    borderColor: 'rgba(254, 202, 202, 0.45)',
+    borderRadius: 10,
+    padding: 12,
+    marginBottom: 14,
+  },
+  autoBannerText: {
+    flex: 1,
+    color: '#fecaca',
+    fontSize: 12,
+    lineHeight: 17,
+    fontWeight: '600',
+  },
   typeRow: { flexDirection: 'row', gap: 8, marginBottom: 16 },
   typeChip: {
     flex: 1,
@@ -464,6 +506,9 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.06)',
     marginTop: 4,
     marginBottom: 12,
+  },
+  submitDisabled: {
+    opacity: 0.45,
   },
   submitText: {
     color: '#ffffff',

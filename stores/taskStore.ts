@@ -7,6 +7,48 @@ import { useBinStore } from '@/stores/binStore';
 
 type TaskRow = Database['public']['Tables']['tasks']['Row'];
 
+type TaskRowWithPickup = TaskRow & {
+  pickup_requests?: { address: string | null } | null;
+};
+
+function resolveTaskAddress(row: TaskRowWithPickup): string {
+  const fromPickup = row.pickup_requests?.address?.trim();
+  if (fromPickup) return fromPickup;
+  return (row.address ?? '').trim();
+}
+
+/** Parse BIN_ID from citizen request text, e.g. "... (bin-igm-01)" */
+function binIdFromTaskText(...parts: Array<string | null | undefined>): string | null {
+  for (const part of parts) {
+    if (!part) continue;
+    const match = part.match(/\((bin-[a-zA-Z0-9-]+)\)/i) || part.match(/\b(bin-[a-zA-Z0-9-]+)\b/i);
+    if (match?.[1]) return match[1].toLowerCase();
+  }
+  return null;
+}
+
+function mapRowToTask(row: TaskRowWithPickup): Task {
+  return {
+    id: row.id,
+    type: row.type,
+    location: {
+      latitude: row.latitude,
+      longitude: row.longitude,
+      address: resolveTaskAddress(row) || undefined,
+    },
+    address: resolveTaskAddress(row),
+    description: row.description,
+    priority: row.priority,
+    status: row.status,
+    createdAt: new Date(row.created_at),
+    binId: row.smart_bin_id ?? binIdFromTaskText(row.description, row.address, resolveTaskAddress(row)) ?? undefined,
+    proofUrl: row.proof_url ?? undefined,
+    smartBin: row.smart_bin_id
+      ? ({ id: row.smart_bin_id } as SmartBin)
+      : undefined,
+  };
+}
+
 interface TaskState {
   tasks: Task[];
   pickupRequests: PickupRequest[];
@@ -49,27 +91,6 @@ interface TaskState {
   clearError: () => void;
 }
 
-function mapRowToTask(row: TaskRow): Task {
-  return {
-    id: row.id,
-    type: row.type,
-    location: {
-      latitude: row.latitude,
-      longitude: row.longitude,
-    },
-    address: row.address,
-    description: row.description,
-    priority: row.priority,
-    status: row.status,
-    createdAt: new Date(row.created_at),
-    binId: row.smart_bin_id ?? undefined,
-    proofUrl: row.proof_url ?? undefined,
-    smartBin: row.smart_bin_id
-      ? ({ id: row.smart_bin_id } as SmartBin)
-      : undefined,
-  };
-}
-
 export const useTaskStore = create<TaskState>((set, get) => ({
   tasks: [],
   pickupRequests: [],
@@ -92,13 +113,13 @@ export const useTaskStore = create<TaskState>((set, get) => ({
     try {
       const { data, error } = await supabase
         .from('tasks')
-        .select('*')
+        .select('*, pickup_requests ( address )')
         .in('status', ['new', 'in-progress', 'completed'])
         .order('created_at', { ascending: false });
 
       if (error) throw error;
 
-      const tasks = (data ?? []).map(mapRowToTask);
+      const tasks = ((data ?? []) as TaskRowWithPickup[]).map(mapRowToTask);
       const newCount = tasks.filter((t) => t.status === 'new').length;
 
       set({
@@ -192,7 +213,7 @@ export const useTaskStore = create<TaskState>((set, get) => ({
             return;
           }
 
-          const row = payload.new as TaskRow;
+          const row = payload.new as TaskRowWithPickup;
           if (!row?.id) return;
           const mapped = mapRowToTask(row);
 
@@ -241,13 +262,14 @@ export const useTaskStore = create<TaskState>((set, get) => ({
         } as never)
         .eq('id', taskId)
         .eq('status', 'new')
-        .select('*')
+        .select('*, pickup_requests ( address )')
         .maybeSingle();
 
       if (error) throw error;
       if (!data) throw new Error('Tugas tidak ditemukan atau sudah diambil');
 
-      const mapped = mapRowToTask(data);
+      const row = data as TaskRowWithPickup;
+      const mapped = mapRowToTask(row);
       set((s) => ({
         tasks: s.tasks.map((t) => (t.id === taskId ? mapped : t)),
         newRequestsCount: s.tasks.filter(
@@ -257,7 +279,7 @@ export const useTaskStore = create<TaskState>((set, get) => ({
       }));
 
       // Sync linked pickup request if any
-      if (data.pickup_request_id) {
+      if (row.pickup_request_id) {
         const user = (await import('@/stores/authStore')).useAuthStore.getState()
           .user;
         await supabase
@@ -267,7 +289,7 @@ export const useTaskStore = create<TaskState>((set, get) => ({
             collector_id: user?.id ?? null,
             collector_name: user?.name ?? null,
           })
-          .eq('id', data.pickup_request_id);
+          .eq('id', row.pickup_request_id);
       }
     } catch (err) {
       const message =
@@ -311,20 +333,24 @@ export const useTaskStore = create<TaskState>((set, get) => ({
         })
         .eq('id', taskId)
         .in('status', ['new', 'in-progress'])
-        .select('*')
+        .select('*, pickup_requests ( address )')
         .maybeSingle();
 
       if (error) throw error;
       if (!data) throw new Error('Tugas tidak ditemukan atau sudah selesai');
 
-      const mapped = mapRowToTask(data);
+      const row = data as TaskRowWithPickup;
+      const mapped = mapRowToTask(row);
       set((s) => ({
         tasks: s.tasks.map((t) => (t.id === taskId ? mapped : t)),
         error: null,
       }));
 
       // Empty related smart bin in Supabase + local cache
-      const binId = data.smart_bin_id || existing?.binId;
+      const binId =
+        row.smart_bin_id ||
+        existing?.binId ||
+        binIdFromTaskText(row.description, row.address, resolveTaskAddress(row));
       if (binId) {
         const now = new Date().toISOString();
         const { error: binError } = await supabase
@@ -349,15 +375,18 @@ export const useTaskStore = create<TaskState>((set, get) => ({
         }
       }
 
-      if (data.pickup_request_id) {
+      if (row.pickup_request_id) {
         await supabase
           .from('pickup_requests')
           .update({
             status: 'completed',
             completed_at: new Date().toISOString(),
           })
-          .eq('id', data.pickup_request_id);
+          .eq('id', row.pickup_request_id);
       }
+
+      // Refresh driver active list from source of truth
+      await get().fetchTasks();
     } catch (err) {
       const message =
         err instanceof Error ? err.message : 'Gagal menyelesaikan tugas';
@@ -430,7 +459,7 @@ export const useTaskStore = create<TaskState>((set, get) => ({
     // (RLS staff-only). Ambil task terkait jika sudah muncul.
     const { data: taskRow } = await supabase
       .from('tasks')
-      .select('*')
+      .select('*, pickup_requests ( address )')
       .eq('pickup_request_id', data.id)
       .eq('type', 'pickup-request')
       .maybeSingle();
@@ -454,7 +483,9 @@ export const useTaskStore = create<TaskState>((set, get) => ({
 
     set((s) => ({
       pickupRequests: [request, ...s.pickupRequests],
-      tasks: taskRow ? [mapRowToTask(taskRow), ...s.tasks] : s.tasks,
+      tasks: taskRow
+        ? [mapRowToTask(taskRow as TaskRowWithPickup), ...s.tasks]
+        : s.tasks,
       newRequestsCount: taskRow
         ? s.newRequestsCount + 1
         : s.newRequestsCount,

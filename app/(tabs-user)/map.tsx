@@ -101,7 +101,7 @@ export default function UserMapScreen() {
         <View style={styles.flex1}>
           <Text style={[styles.title, { color: c.text }]}>{t('bins')}</Text>
           <Text style={[styles.sub, { color: c.textMuted }]}>
-            {bins.length} · Palembang · OpenStreetMap
+            {bins.length} · Kampus IGM · OpenStreetMap
           </Text>
         </View>
         <View

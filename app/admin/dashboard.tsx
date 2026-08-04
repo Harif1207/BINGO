@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -7,6 +7,7 @@ import {
   StyleSheet,
   ActivityIndicator,
   RefreshControl,
+  Image,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -16,6 +17,7 @@ import {
   MessageSquare,
   Radio,
   Trash2,
+  Image as ImageIcon,
 } from 'lucide-react-native';
 import { ConfirmModal, NoticeBanner } from '@/components';
 import { OsmMap } from '@/components/OsmMap';
@@ -33,6 +35,13 @@ type ComplaintRow = {
   photo_url: string | null;
 };
 
+type DriverPin = {
+  id: string;
+  name: string;
+  lat: number;
+  lng: number;
+};
+
 const C = {
   bg: '#f8f9fa',
   primary: '#001f11',
@@ -42,10 +51,12 @@ const C = {
   card: '#ffffff',
   border: 'rgba(25,28,29,0.1)',
   danger: '#ba1a1a',
+  driver: '#2563EB',
 };
 
 /**
- * Admin — live monitoring + complaints only (no mock collectors / PIN queue).
+ * Admin — monitoring tong nyata (useBinStore / Supabase) + pengaduan nyata.
+ * Tidak ada MOCK_BINS / mock complaints.
  */
 export default function AdminDashboardScreen() {
   const router = useRouter();
@@ -53,30 +64,30 @@ export default function AdminDashboardScreen() {
   const logout = useAuthStore((s) => s.logout);
 
   const bins = useBinStore((s) => s.bins);
+  const binsLoading = useBinStore((s) => s.isLoading);
   const fetchBins = useBinStore((s) => s.fetchBins);
   const subscribeToBins = useBinStore((s) => s.subscribeToBins);
   const isSubscribed = useBinStore((s) => s.isSubscribed);
 
   const [tab, setTab] = useState<'monitoring' | 'complaints'>('monitoring');
   const [complaints, setComplaints] = useState<ComplaintRow[]>([]);
+  const [drivers, setDrivers] = useState<DriverPin[]>([]);
   const [loadingComplaints, setLoadingComplaints] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [resolvingId, setResolvingId] = useState<string | null>(null);
 
-  useEffect(() => {
-    void fetchBins();
-    subscribeToBins();
-  }, [fetchBins, subscribeToBins]);
-
-  const loadComplaints = async () => {
-    if (!isSupabaseConfigured) return;
+  const loadComplaints = useCallback(async () => {
+    if (!isSupabaseConfigured) {
+      setComplaints([]);
+      return;
+    }
     setLoadingComplaints(true);
     try {
       const { data, error } = await supabase
         .from('complaints')
-        .select('id,user_name,description,status,created_at,photo_url')
+        .select('id, user_name, description, status, created_at, photo_url')
         .order('created_at', { ascending: false });
       if (error) throw error;
       setComplaints((data as ComplaintRow[]) ?? []);
@@ -87,26 +98,85 @@ export default function AdminDashboardScreen() {
     } finally {
       setLoadingComplaints(false);
     }
-  };
+  }, []);
+
+  const loadDrivers = useCallback(async () => {
+    if (!isSupabaseConfigured) {
+      setDrivers([]);
+      return;
+    }
+    try {
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('id, name, lat, lng, role')
+        .eq('role', 'collector')
+        .not('lat', 'is', null)
+        .not('lng', 'is', null);
+      if (error) throw error;
+      const pins: DriverPin[] = (data ?? [])
+        .filter((d) => d.lat != null && d.lng != null)
+        .map((d) => ({
+          id: d.id,
+          name: d.name || 'Petugas',
+          lat: Number(d.lat),
+          lng: Number(d.lng),
+        }));
+      setDrivers(pins);
+    } catch (e) {
+      console.warn('[Admin] loadDrivers', e);
+    }
+  }, []);
 
   useEffect(() => {
-    if (tab === 'complaints') void loadComplaints();
-  }, [tab]);
+    void fetchBins();
+    subscribeToBins();
+    void loadComplaints();
+    void loadDrivers();
+  }, [fetchBins, subscribeToBins, loadComplaints, loadDrivers]);
+
+  // Soft refresh driver pins while admin keeps monitoring tab open
+  useEffect(() => {
+    if (tab !== 'monitoring') return;
+    const id = setInterval(() => void loadDrivers(), 45_000);
+    return () => clearInterval(id);
+  }, [tab, loadDrivers]);
 
   const critical = bins.filter((b) => b.fillLevel >= 90);
-  const markers = bins.map((b) => ({
-    id: b.id,
-    latitude: b.location.latitude,
-    longitude: b.location.longitude,
-    title: `${b.name} · ${b.fillLevel}%`,
-    color: b.fillLevel >= 90 ? '#ba1a1a' : b.fillLevel >= 70 ? '#F59E0B' : '#2ECC71',
-  }));
+  const sortedBins = bins.slice().sort((a, b) => b.fillLevel - a.fillLevel);
+
+  const mapCenter = sortedBins[0]
+    ? {
+        latitude: sortedBins[0].location.latitude,
+        longitude: sortedBins[0].location.longitude,
+      }
+    : drivers[0]
+      ? { latitude: drivers[0].lat, longitude: drivers[0].lng }
+      : {
+          latitude: PALEMBANG_CENTER.latitude,
+          longitude: PALEMBANG_CENTER.longitude,
+        };
+
+  const markers = [
+    ...sortedBins.map((b) => ({
+      id: `bin-${b.id}`,
+      latitude: b.location.latitude,
+      longitude: b.location.longitude,
+      title: `Tong · ${b.name} · ${b.fillLevel}%`,
+      color: b.fillLevel >= 90 ? '#ba1a1a' : b.fillLevel >= 70 ? '#F59E0B' : '#2ECC71',
+    })),
+    ...drivers.map((d) => ({
+      id: `driver-${d.id}`,
+      latitude: d.lat,
+      longitude: d.lng,
+      title: `Petugas · ${d.name}`,
+      color: C.driver,
+    })),
+  ];
 
   const onRefresh = async () => {
     setRefreshing(true);
     try {
-      await fetchBins();
-      if (tab === 'complaints') await loadComplaints();
+      await Promise.all([fetchBins(), loadComplaints(), loadDrivers()]);
     } finally {
       setRefreshing(false);
     }
@@ -143,7 +213,7 @@ export default function AdminDashboardScreen() {
             <Text style={styles.title}>Admin BinGo!</Text>
           </View>
           <Text style={styles.sub}>
-            {user?.name || 'Admin'} · {isSubscribed ? 'Realtime ON' : 'Realtime…'}
+            {user?.name || 'Admin'} · {isSubscribed ? 'Realtime ON' : 'Realtime…'} · data live
           </Text>
         </View>
         <TouchableOpacity
@@ -173,7 +243,7 @@ export default function AdminDashboardScreen() {
             color={tab === 'complaints' ? '#fff' : C.muted}
           />
           <Text style={[styles.tabText, tab === 'complaints' && styles.tabTextActive]}>
-            Pengaduan
+            Pengaduan ({complaints.length})
           </Text>
         </TouchableOpacity>
       </View>
@@ -199,53 +269,62 @@ export default function AdminDashboardScreen() {
             <View style={styles.statsRow}>
               <View style={styles.statCard}>
                 <Text style={styles.statNum}>{bins.length}</Text>
-                <Text style={styles.statLabel}>Tong live</Text>
+                <Text style={styles.statLabel}>Tong live (IGM)</Text>
               </View>
               <View style={[styles.statCard, critical.length ? styles.statWarn : null]}>
                 <Text style={styles.statNum}>{critical.length}</Text>
                 <Text style={styles.statLabel}>Kritis ≥90%</Text>
               </View>
+              <View style={styles.statCard}>
+                <Text style={styles.statNum}>{drivers.length}</Text>
+                <Text style={styles.statLabel}>Petugas GPS</Text>
+              </View>
             </View>
 
-            <Text style={styles.section}>Peta tong (OpenStreetMap)</Text>
+            <Text style={styles.section}>
+              Peta tong + petugas (hijau=tong · biru=driver)
+            </Text>
             <OsmMap
               height={280}
               markers={markers}
-              center={{
-                latitude: PALEMBANG_CENTER.latitude,
-                longitude: PALEMBANG_CENTER.longitude,
-              }}
-              zoom={12}
+              center={mapCenter}
+              zoom={16}
             />
 
             <Text style={[styles.section, { marginTop: 16 }]}>Daftar isi tong</Text>
-            {bins.length === 0 ? (
-              <Text style={styles.muted}>Belum ada data bin — cek seed / bridge.</Text>
+            {binsLoading && bins.length === 0 ? (
+              <ActivityIndicator color={C.mint} style={{ marginVertical: 24 }} />
+            ) : bins.length === 0 ? (
+              <View style={styles.empty}>
+                <Trash2 size={36} color={C.muted} />
+                <Text style={styles.emptyTitle}>Tidak ada tong</Text>
+                <Text style={styles.mutedCenter}>
+                  Belum ada data smart_bins kampus IGM di Supabase. Tarik untuk muat ulang.
+                </Text>
+              </View>
             ) : (
-              bins
-                .slice()
-                .sort((a, b) => b.fillLevel - a.fillLevel)
-                .slice(0, 12)
-                .map((b) => (
-                  <View key={b.id} style={styles.binRow}>
-                    <Trash2
-                      size={18}
-                      color={b.fillLevel >= 90 ? C.danger : C.forest}
-                    />
-                    <View style={styles.flex1}>
-                      <Text style={styles.binName}>{b.name}</Text>
-                      <Text style={styles.muted}>{b.id}</Text>
-                    </View>
-                    <Text
-                      style={[
-                        styles.fill,
-                        { color: b.fillLevel >= 90 ? C.danger : C.forest },
-                      ]}
-                    >
-                      {b.fillLevel}%
+              sortedBins.map((b) => (
+                <View key={b.id} style={styles.binRow}>
+                  <Trash2
+                    size={18}
+                    color={b.fillLevel >= 90 ? C.danger : C.forest}
+                  />
+                  <View style={styles.flex1}>
+                    <Text style={styles.binName}>{b.name}</Text>
+                    <Text style={styles.muted} numberOfLines={2}>
+                      {b.address || b.location.address || b.id}
                     </Text>
                   </View>
-                ))
+                  <Text
+                    style={[
+                      styles.fill,
+                      { color: b.fillLevel >= 90 ? C.danger : C.forest },
+                    ]}
+                  >
+                    {b.fillLevel}%
+                  </Text>
+                </View>
+              ))
             )}
           </>
         ) : loadingComplaints && complaints.length === 0 ? (
@@ -253,9 +332,9 @@ export default function AdminDashboardScreen() {
         ) : complaints.length === 0 ? (
           <View style={styles.empty}>
             <MessageSquare size={36} color={C.muted} />
-            <Text style={styles.emptyTitle}>Belum ada pengaduan</Text>
-            <Text style={styles.muted}>
-              Pengaduan warga dari app akan muncul di sini (live DB).
+            <Text style={styles.emptyTitle}>Tidak ada pengaduan</Text>
+            <Text style={styles.mutedCenter}>
+              Pengaduan warga (deskripsi + foto) dari app akan muncul di sini.
             </Text>
           </View>
         ) : (
@@ -270,10 +349,28 @@ export default function AdminDashboardScreen() {
                 {c.status.toUpperCase()}
               </Text>
               <Text style={styles.cardTitle}>
-                {c.user_name || 'Warga'} ·{' '}
+                {c.user_name || 'Warga'}
+              </Text>
+              <Text style={styles.cardMeta}>
                 {new Date(c.created_at).toLocaleString('id-ID')}
               </Text>
               <Text style={styles.body}>{c.description}</Text>
+
+              {c.photo_url ? (
+                <View style={styles.photoWrap}>
+                  <Image
+                    source={{ uri: c.photo_url }}
+                    style={styles.photo}
+                    resizeMode="cover"
+                  />
+                </View>
+              ) : (
+                <View style={styles.photoMissing}>
+                  <ImageIcon size={20} color={C.muted} />
+                  <Text style={styles.muted}>Tidak ada foto bukti</Text>
+                </View>
+              )}
+
               {c.status !== 'resolved' ? (
                 <TouchableOpacity
                   style={styles.resolveBtn}
@@ -383,6 +480,12 @@ const styles = StyleSheet.create({
   binName: { fontWeight: '600', color: C.primary },
   fill: { fontWeight: '800', fontSize: 16 },
   muted: { fontSize: 13, color: C.muted, lineHeight: 18 },
+  mutedCenter: {
+    fontSize: 13,
+    color: C.muted,
+    lineHeight: 18,
+    textAlign: 'center',
+  },
   empty: { alignItems: 'center', padding: 40, gap: 8 },
   emptyTitle: { fontSize: 17, fontWeight: '600', color: C.primary },
   card: {
@@ -405,14 +508,34 @@ const styles = StyleSheet.create({
   },
   badgeOpen: { backgroundColor: '#FEE2E2', color: C.danger },
   badgeDone: { backgroundColor: '#D1FAE5', color: C.forest },
-  cardTitle: { fontWeight: '700', color: C.primary, marginBottom: 6 },
-  body: { fontSize: 14, color: C.muted, lineHeight: 20 },
+  cardTitle: { fontWeight: '700', color: C.primary, fontSize: 16 },
+  cardMeta: { fontSize: 12, color: C.muted, marginTop: 2, marginBottom: 8 },
+  body: { fontSize: 14, color: C.muted, lineHeight: 20, marginBottom: 10 },
+  photoWrap: {
+    borderRadius: 12,
+    overflow: 'hidden',
+    marginBottom: 4,
+    backgroundColor: '#EEF2F0',
+  },
+  photo: { width: '100%', height: 200 },
+  photoMissing: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    backgroundColor: '#F3F4F6',
+    marginBottom: 4,
+  },
   resolveBtn: {
     marginTop: 12,
     backgroundColor: C.forest,
     borderRadius: 12,
     paddingVertical: 12,
     alignItems: 'center',
+    minHeight: 44,
+    justifyContent: 'center',
   },
   resolveText: { color: '#fff', fontWeight: '700' },
 });

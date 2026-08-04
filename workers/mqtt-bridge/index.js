@@ -164,7 +164,7 @@ async function updateSmartBin(binId, updates) {
     .from('smart_bins')
     .update(updates)
     .eq('id', binId)
-    .select('id, name, fill_level, status')
+    .select('id, name, address, latitude, longitude, fill_level, status')
     .maybeSingle();
 
   if (error) {
@@ -174,6 +174,108 @@ async function updateSmartBin(binId, updates) {
     throw new Error(`Bin tidak ditemukan di DB: ${binId} (cek seed smart_bins)`);
   }
   return data;
+}
+
+/** Resolve a system profile for AUTO-REQUEST (admin / env override). Cached. */
+let cachedSystemUserId = process.env.BINGO_SYSTEM_USER_ID || null;
+
+async function resolveSystemUserId() {
+  if (cachedSystemUserId) return cachedSystemUserId;
+
+  const { data: byEmail } = await supabase
+    .from('profiles')
+    .select('id')
+    .eq('email', 'admin@bingo.palembang')
+    .maybeSingle();
+  if (byEmail?.id) {
+    cachedSystemUserId = byEmail.id;
+    return cachedSystemUserId;
+  }
+
+  const { data: byRole } = await supabase
+    .from('profiles')
+    .select('id')
+    .eq('role', 'admin')
+    .limit(1)
+    .maybeSingle();
+  if (byRole?.id) {
+    cachedSystemUserId = byRole.id;
+    return cachedSystemUserId;
+  }
+
+  return null;
+}
+
+/**
+ * True IoT autonomy: when fill >= 90%, ensure a pickup_request exists.
+ * Dedupes against active pickups (address contains bin id) and active tasks for the bin.
+ */
+async function ensureAutoPickupRequest(bin) {
+  const fill = Number(bin.fill_level) || 0;
+  if (fill < 90) return { created: false, reason: 'below_threshold' };
+
+  const binId = bin.id;
+
+  const { data: activeTasks, error: taskErr } = await supabase
+    .from('tasks')
+    .select('id')
+    .eq('smart_bin_id', binId)
+    .in('status', ['new', 'in-progress'])
+    .limit(1);
+  if (taskErr) throw new Error(`Cek task aktif gagal: ${taskErr.message}`);
+  if (activeTasks?.length) {
+    return { created: false, reason: 'active_task_exists' };
+  }
+
+  const { data: activePickups, error: pickupErr } = await supabase
+    .from('pickup_requests')
+    .select('id, address, status')
+    .in('status', ['pending', 'assigned', 'in-progress'])
+    .ilike('address', `%${binId}%`)
+    .limit(1);
+  if (pickupErr) throw new Error(`Cek pickup aktif gagal: ${pickupErr.message}`);
+  if (activePickups?.length) {
+    return { created: false, reason: 'active_pickup_exists' };
+  }
+
+  const systemUserId = await resolveSystemUserId();
+  if (!systemUserId) {
+    throw new Error(
+      'Tidak ada SYSTEM/admin user untuk AUTO-REQUEST (set BINGO_SYSTEM_USER_ID atau seed admin)'
+    );
+  }
+
+  const heightCm = Math.round((fill / 100) * DEFAULT_MAX_PAYLOAD);
+  const address = [
+    bin.name,
+    bin.address,
+    'AUTO-REQUEST: Sensor mendeteksi kapasitas kritis (>90%)',
+    `(${binId})`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  const { data: inserted, error: insertErr } = await supabase
+    .from('pickup_requests')
+    .insert({
+      user_id: systemUserId,
+      user_name: 'Sistem IoT BinGo',
+      latitude: bin.latitude,
+      longitude: bin.longitude,
+      address,
+      waste_type: 'general',
+      estimated_weight: heightCm,
+      status: 'pending',
+      priority: fill >= 95 ? 'high' : 'high',
+    })
+    .select('id')
+    .maybeSingle();
+
+  if (insertErr) {
+    throw new Error(`AUTO-REQUEST gagal: ${insertErr.message}`);
+  }
+
+  return { created: true, pickupId: inserted?.id, heightCm };
 }
 
 async function handleMessage(topic, message) {
@@ -193,6 +295,22 @@ async function handleMessage(topic, message) {
         topic,
       }
     );
+
+    if (Number(row.fill_level) >= 90) {
+      try {
+        const auto = await ensureAutoPickupRequest(row);
+        if (auto.created) {
+          log('info', `🤖 AUTO-REQUEST dibuat untuk ${row.id}`, {
+            pickupId: auto.pickupId,
+            heightCm: auto.heightCm,
+          });
+        } else {
+          log('debug', `AUTO-REQUEST skip ${row.id}`, { reason: auto.reason });
+        }
+      } catch (autoErr) {
+        log('error', `AUTO-REQUEST error: ${autoErr.message}`, { binId: row.id });
+      }
+    }
   } catch (err) {
     log('error', err.message, { topic, raw });
   }

@@ -152,7 +152,7 @@ export default function PickupScreen() {
       setNotice('Pickup selesai & bukti terunggah.');
       setBeforePhoto(null);
       setAfterPhoto(null);
-      router.replace('/(tabs-collector)/completed');
+      router.replace('/(tabs-collector)/dashboard');
     } catch (e) {
       setNotice(e instanceof Error ? e.message : 'Gagal menyelesaikan tugas');
     } finally {
@@ -335,15 +335,10 @@ export default function PickupScreen() {
                   </TouchableOpacity>
                   <TouchableOpacity
                     style={styles.secondaryBtn}
-                    onPress={() =>
-                      router.push({
-                        pathname: '/(tabs-collector)/pickup',
-                        params: { taskId: t.id },
-                      })
-                    }
+                    onPress={() => router.push('/(tabs-collector)/route')}
                   >
                     <Camera size={16} color={C.forest} />
-                    <Text style={styles.secondaryText}>Foto</Text>
+                    <Text style={styles.secondaryText}>Selesaikan</Text>
                   </TouchableOpacity>
                 </View>
               </View>

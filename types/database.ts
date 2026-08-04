@@ -17,6 +17,8 @@ export interface Database {
           role: 'user' | 'collector' | 'admin';
           phone: string | null;
           eco_points: number;
+          lat: number | null;
+          lng: number | null;
           created_at: string;
           updated_at: string;
         };
@@ -27,6 +29,8 @@ export interface Database {
           role?: 'user' | 'collector' | 'admin';
           phone?: string | null;
           eco_points?: number;
+          lat?: number | null;
+          lng?: number | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -37,6 +41,8 @@ export interface Database {
           role?: 'user' | 'collector' | 'admin';
           phone?: string | null;
           eco_points?: number;
+          lat?: number | null;
+          lng?: number | null;
           updated_at?: string;
         };
         Relationships: [];
