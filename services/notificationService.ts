@@ -270,6 +270,37 @@ export class NotificationService {
     );
   }
 
+  /** Generic local notification (safe in Expo Go — silently skips). */
+  async notifyLocal(title: string, body: string, data?: Record<string, unknown>) {
+    if (!this.isEnabled || isExpoGo) {
+      console.log('[Notifications] notifyLocal skipped (Expo Go / disabled)');
+      return;
+    }
+    try {
+      await Notifications.scheduleNotificationAsync({
+        content: {
+          title,
+          body,
+          data: data ?? {},
+          sound: 'default',
+          priority: Notifications.AndroidNotificationPriority.MAX,
+        },
+        trigger: null,
+      });
+    } catch (error) {
+      console.error('[Notifications] notifyLocal error:', error);
+    }
+  }
+
+  /** SLA breach reminder for collectors (fires at 60m, 90m, 120m, …). */
+  async sendSlaBreachAlert(taskAddress: string, overdueMinutes: number) {
+    await this.notifyLocal(
+      '⏰ Peringatan SLA',
+      `Tugas melebihi batas waktu (~${overdueMinutes} menit)! Segera selesaikan.\n${taskAddress}`,
+      { type: 'sla-breach', screen: '/(tabs-collector)/dashboard' }
+    );
+  }
+
   async sendCriticalBinAlert(binId: string, address: string, fillLevel: number) {
     // Safety check: Only send if notifications are enabled
     if (!this.isEnabled || isExpoGo) {

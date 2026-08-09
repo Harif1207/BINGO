@@ -306,30 +306,14 @@ export const useTaskStore = create<TaskState>((set, get) => ({
 
     try {
       const existing = get().tasks.find((t) => t.id === taskId);
-      let proofUrl: string | undefined;
 
-      if (proofLocalUri) {
-        const authUser = (
-          await import('@/stores/authStore')
-        ).useAuthStore.getState().user;
-        if (!authUser?.id) {
-          throw new Error('Sesi petugas tidak valid untuk upload bukti');
-        }
-
-        const { uploadTaskProof } = await import('@/services/taskProofUpload');
-        proofUrl = await uploadTaskProof({
-          localUri: proofLocalUri,
-          taskId,
-          userId: authUser.id,
-        });
-      }
-
+      // 1) Mark the task completed FIRST so the driver is never blocked by a
+      //    slow/failed photo upload. Proof is attached best-effort afterwards.
       const { data, error } = await supabase
         .from('tasks')
         .update({
           status: 'completed',
           completed_at: new Date().toISOString(),
-          ...(proofUrl ? { proof_url: proofUrl } : {}),
         })
         .eq('id', taskId)
         .in('status', ['new', 'in-progress'])
@@ -345,6 +329,47 @@ export const useTaskStore = create<TaskState>((set, get) => ({
         tasks: s.tasks.map((t) => (t.id === taskId ? mapped : t)),
         error: null,
       }));
+
+      // 2) Upload proof photo (non-blocking for completion). If it fails the
+      //    task stays completed — we just log; UI still shows success.
+      if (proofLocalUri) {
+        try {
+          const authUser = (
+            await import('@/stores/authStore')
+          ).useAuthStore.getState().user;
+          if (!authUser?.id) {
+            throw new Error('Sesi petugas tidak valid untuk upload bukti');
+          }
+
+          const { uploadTaskProof } = await import(
+            '@/services/taskProofUpload'
+          );
+          const proofUrl = await uploadTaskProof({
+            localUri: proofLocalUri,
+            taskId,
+            userId: authUser.id,
+          });
+
+          const { error: proofErr } = await supabase
+            .from('tasks')
+            .update({ proof_url: proofUrl })
+            .eq('id', taskId);
+          if (proofErr) {
+            console.warn('[TaskStore] simpan proof_url gagal:', proofErr.message);
+          } else {
+            set((s) => ({
+              tasks: s.tasks.map((t) =>
+                t.id === taskId ? { ...t, proofUrl } : t
+              ),
+            }));
+          }
+        } catch (uploadErr) {
+          console.warn(
+            '[TaskStore] upload bukti gagal (tugas tetap selesai):',
+            uploadErr instanceof Error ? uploadErr.message : uploadErr
+          );
+        }
+      }
 
       // Empty related smart bin in Supabase + local cache
       const binId =

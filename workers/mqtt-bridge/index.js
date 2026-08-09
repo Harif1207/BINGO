@@ -300,6 +300,10 @@ async function handleMessage(topic, message) {
       try {
         const auto = await ensureAutoPickupRequest(row);
         if (auto.created) {
+          // Highly visible marker for live demo / thesis defense terminal.
+          console.log(
+            `CRITICAL LEVEL REACHED: Auto-Request created for Admin/Collector! (${row.id} @ ${row.fill_level}%)`
+          );
           log('info', `🤖 AUTO-REQUEST dibuat untuk ${row.id}`, {
             pickupId: auto.pickupId,
             heightCm: auto.heightCm,

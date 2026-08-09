@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -33,9 +33,12 @@ import { useLanguageStore } from '@/stores/languageStore';
 import { Task } from '@/types';
 import { formatFillLevel } from '@/utils/binHelpers';
 import { publishDriverLocation } from '@/services/driverLocation';
+import { notificationService } from '@/services/notificationService';
 
 /** Thesis: sopir must complete pickup within 1 hour after accept */
 const SLA_MS = 60 * 60 * 1000;
+/** After the 1h breach, remind every 30 minutes (60m, 90m, 120m, …). */
+const SLA_REMINDER_MS = 30 * 60 * 1000;
 
 function getSlaPresentation(
   task: Task,
@@ -101,6 +104,8 @@ export default function CollectorDashboardScreen() {
     message: string;
     variant: 'success' | 'error' | 'info';
   } | null>(null);
+  // Tracks the highest SLA-reminder index already fired per task (avoid spam).
+  const slaFiredRef = useRef<Record<string, number>>({});
 
   useEffect(() => {
     fetchTasks();
@@ -121,6 +126,43 @@ export default function CollectorDashboardScreen() {
     const id = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(id);
   }, []);
+
+  // SLA watchdog: every 1 min, alert for tasks overdue past 1h, then every 30m.
+  useEffect(() => {
+    const checkSla = () => {
+      const nowMs = Date.now();
+      const active = useTaskStore
+        .getState()
+        .tasks.filter((task) => task.status === 'in-progress');
+
+      active.forEach((task) => {
+        const startedAt =
+          acceptedAtMap[task.id] ?? new Date(task.createdAt).getTime();
+        const overdueMs = nowMs - (startedAt + SLA_MS);
+        if (overdueMs < 0) return;
+
+        // reminderIndex: 1 at the 1h mark, 2 at 1.5h, 3 at 2h, …
+        const reminderIndex = Math.floor(overdueMs / SLA_REMINDER_MS) + 1;
+        const lastFired = slaFiredRef.current[task.id] ?? 0;
+        if (reminderIndex <= lastFired) return;
+
+        slaFiredRef.current[task.id] = reminderIndex;
+        const overdueMinutes = 60 + (reminderIndex - 1) * 30;
+        setNotice({
+          message: `Peringatan SLA: Tugas melebihi batas waktu (~${overdueMinutes} menit)! Segera selesaikan. · ${task.address}`,
+          variant: 'error',
+        });
+        void notificationService.sendSlaBreachAlert(
+          task.address || 'Tugas pickup',
+          overdueMinutes
+        );
+      });
+    };
+
+    checkSla();
+    const id = setInterval(checkSla, 60_000);
+    return () => clearInterval(id);
+  }, [acceptedAtMap]);
 
   // Refresh driver pin periodically while dashboard is open (still non-blocking)
   useEffect(() => {

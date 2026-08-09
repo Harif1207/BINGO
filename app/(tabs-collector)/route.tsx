@@ -28,7 +28,7 @@ import { OsmMap } from '@/components/OsmMap';
 import { NoticeBanner } from '@/components';
 import { useTaskStore } from '@/stores/taskStore';
 import { openNavigation } from '@/utils/openNavigation';
-import { PALEMBANG_CENTER } from '@/constants/palembangLocations';
+import { UNIVERSITAS_IGM } from '@/constants/palembangLocations';
 import { Task } from '@/types';
 
 const C = {
@@ -228,11 +228,11 @@ export default function CollectorRouteScreen() {
             : null
         }
         center={{
-          latitude: nextTask?.location.latitude || PALEMBANG_CENTER.latitude,
-          longitude: nextTask?.location.longitude || PALEMBANG_CENTER.longitude,
+          latitude: nextTask?.location.latitude || UNIVERSITAS_IGM.latitude,
+          longitude: nextTask?.location.longitude || UNIVERSITAS_IGM.longitude,
         }}
         markers={markers}
-        zoom={13}
+        zoom={UNIVERSITAS_IGM.zoom}
       />
 
       <ScrollView

@@ -1,8 +1,12 @@
 import { supabase } from '@/lib/supabase';
+import { imageUriToBytes, mimeFromUri } from '@/services/imageBytes';
 
 /**
  * Upload proof-of-work photo to Supabase Storage bucket `task_proofs`.
  * Path: `{userId}/{taskId}-{timestamp}.jpg`
+ *
+ * Reads the file via expo-file-system (base64 → bytes) to avoid the Android
+ * empty-buffer bug from fetch().arrayBuffer().
  */
 export async function uploadTaskProof(params: {
   localUri: string;
@@ -11,21 +15,14 @@ export async function uploadTaskProof(params: {
 }): Promise<string> {
   const { localUri, taskId, userId } = params;
 
-  const ext = localUri.split('.').pop()?.toLowerCase() || 'jpg';
-  const mime =
-    ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
-  const path = `${userId}/${taskId}-${Date.now()}.${ext === 'jpg' || ext === 'jpeg' ? 'jpg' : ext}`;
+  const { ext, mime } = mimeFromUri(localUri);
+  const path = `${userId}/${taskId}-${Date.now()}.${ext}`;
 
-  const response = await fetch(localUri);
-  if (!response.ok) {
-    throw new Error('Gagal membaca file foto dari perangkat');
-  }
-
-  const arrayBuffer = await response.arrayBuffer();
+  const bytes = await imageUriToBytes(localUri);
 
   const { error: uploadError } = await supabase.storage
     .from('task_proofs')
-    .upload(path, arrayBuffer, {
+    .upload(path, bytes, {
       contentType: mime,
       upsert: true,
     });
