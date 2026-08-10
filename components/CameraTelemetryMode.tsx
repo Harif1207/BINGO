@@ -6,6 +6,7 @@ import {
   Image,
   TouchableOpacity,
   ActivityIndicator,
+  ScrollView,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -23,15 +24,20 @@ import {
   launchImageLibraryAsync,
 } from '@/utils/imagePickerHelpers';
 
+export type BeforeAfterProofs = {
+  beforeUri: string;
+  afterUri: string;
+};
+
 interface CameraTelemetryModeProps {
   visible: boolean;
   taskLabel?: string;
   onCancel: () => void;
-  onConfirm: (localUri: string) => Promise<void> | void;
+  onConfirm: (proofs: BeforeAfterProofs) => Promise<void> | void;
 }
 
 /**
- * Camera Telemetry Mode — no Alert.alert (web-frame safe).
+ * Camera Telemetry — wajib foto Before lalu After sebelum selesai.
  */
 export function CameraTelemetryMode({
   visible,
@@ -39,13 +45,17 @@ export function CameraTelemetryMode({
   onCancel,
   onConfirm,
 }: CameraTelemetryModeProps) {
-  const [previewUri, setPreviewUri] = useState<string | null>(null);
+  const [beforeUri, setBeforeUri] = useState<string | null>(null);
+  const [afterUri, setAfterUri] = useState<string | null>(null);
+  const [step, setStep] = useState<'before' | 'after'>('before');
   const [capturing, setCapturing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
   const reset = () => {
-    setPreviewUri(null);
+    setBeforeUri(null);
+    setAfterUri(null);
+    setStep('before');
     setCapturing(false);
     setSubmitting(false);
     setNotice(null);
@@ -67,7 +77,11 @@ export function CameraTelemetryMode({
           : await launchImageLibraryAsync();
 
       if (result && !result.canceled && result.assets?.[0]?.uri) {
-        setPreviewUri(result.assets[0].uri);
+        if (step === 'before') {
+          setBeforeUri(result.assets[0].uri);
+        } else {
+          setAfterUri(result.assets[0].uri);
+        }
       }
     } catch (err) {
       setNotice(
@@ -79,15 +93,17 @@ export function CameraTelemetryMode({
   };
 
   const handleConfirm = async () => {
-    if (!previewUri) {
-      setNotice('Bukti diperlukan — ambil atau pilih foto terlebih dahulu.');
+    if (!beforeUri || !afterUri) {
+      setNotice('Foto Before dan After wajib diambil.');
+      if (!beforeUri) setStep('before');
+      else setStep('after');
       return;
     }
 
     setSubmitting(true);
     setNotice(null);
     try {
-      await onConfirm(previewUri);
+      await onConfirm({ beforeUri, afterUri });
       reset();
     } catch (err) {
       setNotice(
@@ -97,6 +113,8 @@ export function CameraTelemetryMode({
       setSubmitting(false);
     }
   };
+
+  const activeUri = step === 'before' ? beforeUri : afterUri;
 
   return (
     <Modal
@@ -112,7 +130,7 @@ export function CameraTelemetryMode({
               Camera Telemetry Mode
             </Text>
             <Text className="text-white text-lg font-semibold mt-0.5" numberOfLines={1}>
-              Bukti penyelesaian
+              Bukti Before & After
             </Text>
             {taskLabel ? (
               <Text className="text-secondary-500 text-xs mt-0.5" numberOfLines={1}>
@@ -129,12 +147,39 @@ export function CameraTelemetryMode({
           </TouchableOpacity>
         </View>
 
-        <View className="flex-1 px-5 py-5">
+        <ScrollView className="flex-1 px-5 py-5" contentContainerStyle={{ paddingBottom: 24 }}>
           <View className="flex-row items-center self-start mb-4 px-3 py-1.5 rounded-full bg-mint-subtle border border-mint/30">
             <ShieldCheck size={14} color="#34D399" />
             <Text className="ml-1.5 text-mint-bright text-[10px] font-bold uppercase tracking-wider">
-              Anti-Fraud Proof
+              Anti-Fraud · Before + After
             </Text>
+          </View>
+
+          <View className="flex-row gap-2 mb-4">
+            <TouchableOpacity
+              onPress={() => setStep('before')}
+              className={`flex-1 py-3 rounded-xl border items-center ${
+                step === 'before'
+                  ? 'bg-mint/20 border-mint'
+                  : 'bg-forest-card border-forest-border'
+              }`}
+            >
+              <Text className={`font-bold text-xs ${step === 'before' ? 'text-mint-bright' : 'text-secondary-400'}`}>
+                1. BEFORE {beforeUri ? '✓' : '*'}
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => setStep('after')}
+              className={`flex-1 py-3 rounded-xl border items-center ${
+                step === 'after'
+                  ? 'bg-mint/20 border-mint'
+                  : 'bg-forest-card border-forest-border'
+              }`}
+            >
+              <Text className={`font-bold text-xs ${step === 'after' ? 'text-mint-bright' : 'text-secondary-400'}`}>
+                2. AFTER {afterUri ? '✓' : '*'}
+              </Text>
+            </TouchableOpacity>
           </View>
 
           {notice ? (
@@ -143,24 +188,26 @@ export function CameraTelemetryMode({
             </View>
           ) : null}
 
-          <GlassCard className="flex-1 mb-5 overflow-hidden" padding="none">
-            {previewUri ? (
+          <GlassCard className="mb-5 overflow-hidden" padding="none">
+            {activeUri ? (
               <Image
-                source={{ uri: previewUri }}
-                className="w-full h-full"
+                source={{ uri: activeUri }}
+                className="w-full"
                 resizeMode="cover"
-                style={{ width: '100%', height: '100%', minHeight: 320 }}
+                style={{ width: '100%', height: 320 }}
               />
             ) : (
-              <View className="flex-1 items-center justify-center min-h-[320px] bg-black/40 px-6">
+              <View className="items-center justify-center min-h-[280px] bg-black/40 px-6 py-10">
                 <View className="w-20 h-20 rounded-full items-center justify-center mb-4 border border-mint/40 bg-mint-subtle">
                   <Camera size={36} color="#34D399" />
                 </View>
                 <Text className="text-white text-base font-semibold text-center mb-2">
-                  Ambil foto kondisi tong / lokasi
+                  {step === 'before'
+                    ? 'Ambil foto SEBELUM diangkut'
+                    : 'Ambil foto SESUDAH diangkut'}
                 </Text>
                 <Text className="text-secondary-400 text-sm text-center">
-                  Foto wajib sebelum menandai tugas selesai.
+                  Kedua foto wajib sebelum menandai tugas selesai.
                 </Text>
               </View>
             )}
@@ -173,10 +220,14 @@ export function CameraTelemetryMode({
             </View>
           ) : null}
 
-          {!previewUri ? (
+          {!activeUri ? (
             <View className="gap-3">
               <Button
-                title="Ambil Foto (Kamera)"
+                title={
+                  step === 'before'
+                    ? 'Ambil Foto Before (Kamera)'
+                    : 'Ambil Foto After (Kamera)'
+                }
                 onPress={() => capture('camera')}
                 disabled={capturing || submitting}
                 isLoading={capturing}
@@ -194,24 +245,48 @@ export function CameraTelemetryMode({
             </View>
           ) : (
             <View className="gap-3">
-              <Button
-                title={submitting ? 'Mengunggah...' : 'Konfirmasi & Selesaikan'}
-                onPress={handleConfirm}
-                disabled={submitting}
-                isLoading={submitting}
-                icon={!submitting ? <Check size={18} color="#fff" /> : undefined}
-                className="bg-mint"
-              />
+              {step === 'before' ? (
+                <Button
+                  title="Lanjut ke Foto After →"
+                  onPress={() => setStep('after')}
+                  disabled={submitting}
+                  className="bg-mint"
+                />
+              ) : (
+                <Button
+                  title={
+                    submitting
+                      ? 'Mengunggah Before & After...'
+                      : 'Konfirmasi & Selesaikan'
+                  }
+                  onPress={handleConfirm}
+                  disabled={submitting || !beforeUri}
+                  isLoading={submitting}
+                  icon={!submitting ? <Check size={18} color="#fff" /> : undefined}
+                  className="bg-mint"
+                />
+              )}
               <Button
                 title="Ambil Ulang"
                 variant="outline"
-                onPress={() => setPreviewUri(null)}
+                onPress={() => {
+                  if (step === 'before') setBeforeUri(null);
+                  else setAfterUri(null);
+                }}
                 disabled={submitting}
                 icon={<RefreshCw size={18} color="#10B981" />}
               />
+              {step === 'after' && beforeUri ? (
+                <Button
+                  title="← Kembali ke Before"
+                  variant="secondary"
+                  onPress={() => setStep('before')}
+                  disabled={submitting}
+                />
+              ) : null}
             </View>
           )}
-        </View>
+        </ScrollView>
       </SafeAreaView>
     </Modal>
   );

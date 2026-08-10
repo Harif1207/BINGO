@@ -21,7 +21,9 @@ import {
   Trash2,
   Radio,
   Activity,
+  AlertTriangle,
 } from 'lucide-react-native';
+import { MotiView } from 'moti';
 import { useAuthStore } from '@/stores/authStore';
 import { useTaskStore } from '@/stores/taskStore';
 import { useBinStore } from '@/stores/binStore';
@@ -29,7 +31,7 @@ import { useThemeStore, getThemeColors } from '@/stores/themeStore';
 import { useLanguageStore } from '@/stores/languageStore';
 import RequestPickupModal from './RequestPickupModal';
 
-const MAX_PAYLOAD_CM = 30;
+const MAX_PAYLOAD_CM = 40;
 
 function heightFromFill(fillLevel: number): number {
   return Math.round((Math.max(0, Math.min(100, fillLevel)) / 100) * MAX_PAYLOAD_CM);
@@ -43,8 +45,11 @@ function heightCategory(heightCm: number): {
   if (heightCm <= 10) {
     return { label: 'Kategori Aman', color: '#059669', bg: 'rgba(46,204,113,0.15)' };
   }
-  if (heightCm <= 20) {
+  if (heightCm <= 25) {
     return { label: 'Kategori Sedang', color: '#D97706', bg: 'rgba(245,158,11,0.18)' };
+  }
+  if (heightCm <= 35) {
+    return { label: 'Kategori Tinggi', color: '#EA580C', bg: 'rgba(234,88,12,0.15)' };
   }
   return { label: 'Kategori Penuh', color: '#DC2626', bg: 'rgba(186,26,26,0.15)' };
 }
@@ -95,6 +100,11 @@ export default function UserHomeScreen() {
       .sort((a, b) => b.fillLevel - a.fillLevel)
       .slice(0, 4);
   }, [bins]);
+
+  const criticalBin = useMemo(
+    () => bins.find((b) => b.fillLevel >= 90) ?? null,
+    [bins]
+  );
 
   const ecoPoints = user?.bingoPoints ?? 0;
   const nextTierPts = Math.max(0, 1000 - (ecoPoints % 1000));
@@ -187,6 +197,28 @@ export default function UserHomeScreen() {
           />
         }
       >
+        {criticalBin ? (
+          <MotiView
+            from={{ opacity: 0.6 }}
+            animate={{ opacity: 1 }}
+            transition={{
+              type: 'timing',
+              duration: 700,
+              loop: true,
+              repeatReverse: true,
+            }}
+            style={styles.criticalBanner}
+          >
+            <AlertTriangle size={22} color="#fff" />
+            <View style={styles.flex1}>
+              <Text style={styles.criticalTitle}>Penuh!</Text>
+              <Text style={styles.criticalBody}>
+                Sistem otomatis memanggil petugas.
+              </Text>
+            </View>
+          </MotiView>
+        ) : null}
+
         <View style={[styles.prestige, shadowStyle]}>
           <View style={styles.prestigeTop}>
             <View>
@@ -229,7 +261,7 @@ export default function UserHomeScreen() {
                   LIVE MONITORING IOT
                 </Text>
                 <Text style={[styles.iotTitle, { color: text }]}>
-                  Tinggi sampah real-time
+                  Status Tempat Sampah IGM
                 </Text>
               </View>
             </View>
@@ -257,7 +289,7 @@ export default function UserHomeScreen() {
 
           {monitoredBins.length === 0 ? (
             <Text style={[styles.iotEmpty, { color: muted }]}>
-              Belum ada tong IGM terhubung. Tarik untuk muat ulang.
+              Belum ada tong UIGM terhubung. Jalankan migrasi 010 lalu tarik refresh.
             </Text>
           ) : (
             monitoredBins.map((bin) => {
@@ -462,6 +494,25 @@ const styles = StyleSheet.create({
   root: { flex: 1 },
   flex: { flex: 1 },
   flex1: { flex: 1 },
+  criticalBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: '#ba1a1a',
+    borderRadius: 12,
+    padding: 16,
+  },
+  criticalTitle: {
+    color: '#ffffff',
+    fontSize: 15,
+    fontWeight: '800',
+    marginBottom: 2,
+  },
+  criticalBody: {
+    color: 'rgba(255,255,255,0.9)',
+    fontSize: 12,
+    lineHeight: 17,
+  },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',

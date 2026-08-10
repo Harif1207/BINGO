@@ -28,7 +28,7 @@ import { OsmMap } from '@/components/OsmMap';
 import { NoticeBanner } from '@/components';
 import { useTaskStore } from '@/stores/taskStore';
 import { openNavigation } from '@/utils/openNavigation';
-import { PALEMBANG_CENTER } from '@/constants/palembangLocations';
+import { UNIVERSITAS_IGM } from '@/constants/palembangLocations';
 import { Task } from '@/types';
 
 const C = {
@@ -59,6 +59,7 @@ export default function CollectorRouteScreen() {
   const [refreshing, setRefreshing] = useState(false);
 
   const [completeTarget, setCompleteTarget] = useState<Task | null>(null);
+  const [beforeUri, setBeforeUri] = useState<string | null>(null);
   const [photoUri, setPhotoUri] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -131,6 +132,7 @@ export default function CollectorRouteScreen() {
 
   const openComplete = (task: Task) => {
     setCompleteTarget(task);
+    setBeforeUri(null);
     setPhotoUri(null);
     setNotice(null);
   };
@@ -138,10 +140,11 @@ export default function CollectorRouteScreen() {
   const closeComplete = () => {
     if (busy) return;
     setCompleteTarget(null);
+    setBeforeUri(null);
     setPhotoUri(null);
   };
 
-  const pickPhoto = async (fromCamera: boolean) => {
+  const pickPhoto = async (kind: 'before' | 'after', fromCamera: boolean) => {
     try {
       if (fromCamera) {
         const { status } = await ImagePicker.requestCameraPermissionsAsync();
@@ -170,7 +173,8 @@ export default function CollectorRouteScreen() {
             aspect: [4, 3],
           });
       if (!result.canceled && result.assets[0]?.uri) {
-        setPhotoUri(result.assets[0].uri);
+        if (kind === 'before') setBeforeUri(result.assets[0].uri);
+        else setPhotoUri(result.assets[0].uri);
       }
     } catch {
       setNotice('Gagal mengambil foto.');
@@ -179,16 +183,20 @@ export default function CollectorRouteScreen() {
 
   const handleFinish = async () => {
     if (!completeTarget) return;
-    if (!photoUri) {
-      setNotice('Ambil foto bukti sebelum menyelesaikan tugas.');
+    if (!beforeUri || !photoUri) {
+      setNotice('Ambil foto Before dan After sebelum menyelesaikan tugas.');
       return;
     }
     setBusy(true);
     try {
-      await completeTask(completeTarget.id, photoUri);
+      await completeTask(completeTarget.id, {
+        beforeUri,
+        afterUri: photoUri,
+      });
       setCompleteTarget(null);
       setPhotoUri(null);
-      setNotice('Tugas selesai. Tong dikosongkan & daftar diperbarui.');
+      setBeforeUri(null);
+      setNotice('Tugas selesai. Before & After tersimpan · tong dikosongkan.');
       router.replace('/(tabs-collector)/dashboard');
     } catch (e) {
       setNotice(e instanceof Error ? e.message : 'Gagal menyelesaikan tugas');
@@ -228,11 +236,11 @@ export default function CollectorRouteScreen() {
             : null
         }
         center={{
-          latitude: nextTask?.location.latitude || PALEMBANG_CENTER.latitude,
-          longitude: nextTask?.location.longitude || PALEMBANG_CENTER.longitude,
+          latitude: nextTask?.location.latitude || UNIVERSITAS_IGM.latitude,
+          longitude: nextTask?.location.longitude || UNIVERSITAS_IGM.longitude,
         }}
         markers={markers}
-        zoom={13}
+        zoom={UNIVERSITAS_IGM.zoom}
       />
 
       <ScrollView
@@ -322,46 +330,60 @@ export default function CollectorRouteScreen() {
                 ) : (
                   <View style={styles.completePanel}>
                     <View style={styles.completeHead}>
-                      <Text style={styles.completeTitle}>Bukti & selesaikan</Text>
+                      <Text style={styles.completeTitle}>
+                        Bukti Before & After
+                      </Text>
                       <TouchableOpacity onPress={closeComplete} hitSlop={12}>
                         <X size={18} color={C.muted} />
                       </TouchableOpacity>
                     </View>
 
-                    {photoUri ? (
-                      <Image source={{ uri: photoUri }} style={styles.preview} />
-                    ) : (
-                      <View style={styles.previewEmpty}>
-                        <ImageIcon size={28} color={C.muted} />
-                        <Text style={styles.meta}>Belum ada foto bukti</Text>
+                    {(
+                      [
+                        ['before', beforeUri, 'Foto Before *'],
+                        ['after', photoUri, 'Foto After *'],
+                      ] as const
+                    ).map(([kind, uri, label]) => (
+                      <View key={kind} style={{ gap: 8, marginBottom: 8 }}>
+                        <Text style={styles.completeTitle}>{label}</Text>
+                        {uri ? (
+                          <Image source={{ uri }} style={styles.preview} />
+                        ) : (
+                          <View style={styles.previewEmpty}>
+                            <ImageIcon size={28} color={C.muted} />
+                            <Text style={styles.meta}>Belum ada foto</Text>
+                          </View>
+                        )}
+                        <View style={styles.actions}>
+                          {Platform.OS !== 'web' ? (
+                            <TouchableOpacity
+                              style={styles.photoBtn}
+                              onPress={() => pickPhoto(kind, true)}
+                            >
+                              <Camera size={16} color={C.forest} />
+                              <Text style={styles.photoText}>Kamera</Text>
+                            </TouchableOpacity>
+                          ) : null}
+                          <TouchableOpacity
+                            style={styles.photoBtn}
+                            onPress={() => pickPhoto(kind, false)}
+                          >
+                            <ImageIcon size={16} color={C.forest} />
+                            <Text style={styles.photoText}>Galeri</Text>
+                          </TouchableOpacity>
+                        </View>
                       </View>
-                    )}
-
-                    <View style={styles.actions}>
-                      {Platform.OS !== 'web' ? (
-                        <TouchableOpacity
-                          style={styles.photoBtn}
-                          onPress={() => pickPhoto(true)}
-                        >
-                          <Camera size={16} color={C.forest} />
-                          <Text style={styles.photoText}>Kamera</Text>
-                        </TouchableOpacity>
-                      ) : null}
-                      <TouchableOpacity
-                        style={styles.photoBtn}
-                        onPress={() => pickPhoto(false)}
-                      >
-                        <ImageIcon size={16} color={C.forest} />
-                        <Text style={styles.photoText}>Galeri</Text>
-                      </TouchableOpacity>
-                    </View>
+                    ))}
 
                     <TouchableOpacity
                       style={[styles.finishBtn, busy && { opacity: 0.7 }]}
                       disabled={busy}
                       onPress={() => {
-                        if (!photoUri) {
-                          Alert.alert('Foto wajib', 'Ambil atau pilih foto bukti dulu.');
+                        if (!beforeUri || !photoUri) {
+                          Alert.alert(
+                            'Foto wajib',
+                            'Ambil foto Before dan After dulu.'
+                          );
                           return;
                         }
                         void handleFinish();

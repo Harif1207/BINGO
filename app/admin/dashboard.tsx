@@ -8,6 +8,9 @@ import {
   ActivityIndicator,
   RefreshControl,
   Image,
+  TextInput,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -18,13 +21,18 @@ import {
   Radio,
   Trash2,
   Image as ImageIcon,
+  KeyRound,
+  Send,
+  ChevronDown,
+  ChevronUp,
+  MailCheck,
 } from 'lucide-react-native';
 import { ConfirmModal, NoticeBanner } from '@/components';
 import { OsmMap } from '@/components/OsmMap';
 import { useAuthStore } from '@/stores/authStore';
 import { useBinStore } from '@/stores/binStore';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
-import { PALEMBANG_CENTER } from '@/constants/palembangLocations';
+import { UNIVERSITAS_IGM } from '@/constants/palembangLocations';
 
 type ComplaintRow = {
   id: string;
@@ -33,6 +41,7 @@ type ComplaintRow = {
   status: string;
   created_at: string;
   photo_url: string | null;
+  admin_reply: string | null;
 };
 
 type DriverPin = {
@@ -69,7 +78,9 @@ export default function AdminDashboardScreen() {
   const subscribeToBins = useBinStore((s) => s.subscribeToBins);
   const isSubscribed = useBinStore((s) => s.isSubscribed);
 
-  const [tab, setTab] = useState<'monitoring' | 'complaints'>('monitoring');
+  const [tab, setTab] = useState<'monitoring' | 'complaints' | 'account'>(
+    'monitoring'
+  );
   const [complaints, setComplaints] = useState<ComplaintRow[]>([]);
   const [drivers, setDrivers] = useState<DriverPin[]>([]);
   const [loadingComplaints, setLoadingComplaints] = useState(false);
@@ -77,6 +88,12 @@ export default function AdminDashboardScreen() {
   const [notice, setNotice] = useState<string | null>(null);
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [resolvingId, setResolvingId] = useState<string | null>(null);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [replyDraft, setReplyDraft] = useState<Record<string, string>>({});
+  // Reset PIN / password
+  const [resetEmail, setResetEmail] = useState('');
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resetOk, setResetOk] = useState<string | null>(null);
 
   const loadComplaints = useCallback(async () => {
     if (!isSupabaseConfigured) {
@@ -87,7 +104,9 @@ export default function AdminDashboardScreen() {
     try {
       const { data, error } = await supabase
         .from('complaints')
-        .select('id, user_name, description, status, created_at, photo_url')
+        .select(
+          'id, user_name, description, status, created_at, photo_url, admin_reply'
+        )
         .order('created_at', { ascending: false });
       if (error) throw error;
       setComplaints((data as ComplaintRow[]) ?? []);
@@ -152,8 +171,8 @@ export default function AdminDashboardScreen() {
     : drivers[0]
       ? { latitude: drivers[0].lat, longitude: drivers[0].lng }
       : {
-          latitude: PALEMBANG_CENTER.latitude,
-          longitude: PALEMBANG_CENTER.longitude,
+          latitude: UNIVERSITAS_IGM.latitude,
+          longitude: UNIVERSITAS_IGM.longitude,
         };
 
   const markers = [
@@ -182,25 +201,60 @@ export default function AdminDashboardScreen() {
     }
   };
 
-  const resolveComplaint = async (id: string) => {
+  const replyAndResolve = async (id: string) => {
+    const reply = (replyDraft[id] ?? '').trim();
+    if (!reply) {
+      setNotice('Tulis balasan untuk warga terlebih dahulu.');
+      return;
+    }
     setResolvingId(id);
     try {
       const { error } = await supabase
         .from('complaints')
         .update({
+          admin_reply: reply,
           status: 'resolved',
           resolved_at: new Date().toISOString(),
         } as never)
         .eq('id', id);
       if (error) throw error;
       setComplaints((prev) =>
-        prev.map((c) => (c.id === id ? { ...c, status: 'resolved' } : c))
+        prev.map((c) =>
+          c.id === id ? { ...c, status: 'resolved', admin_reply: reply } : c
+        )
       );
-      setNotice('Pengaduan ditandai selesai.');
+      setExpandedId(null);
+      setNotice('Balasan terkirim & pengaduan ditandai selesai.');
     } catch (e) {
-      setNotice(e instanceof Error ? e.message : 'Gagal update pengaduan');
+      setNotice(
+        e instanceof Error
+          ? e.message
+          : 'Gagal update pengaduan (jalankan migrasi 009 admin_reply?)'
+      );
     } finally {
       setResolvingId(null);
+    }
+  };
+
+  const sendPasswordReset = async () => {
+    const email = resetEmail.trim().toLowerCase();
+    setResetOk(null);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setNotice('Masukkan email yang valid.');
+      return;
+    }
+    setResetBusy(true);
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(email);
+      if (error) throw error;
+      setResetOk(`Tautan reset password telah dikirim ke ${email}.`);
+      setResetEmail('');
+    } catch (e) {
+      setNotice(
+        e instanceof Error ? e.message : 'Gagal mengirim tautan reset password'
+      );
+    } finally {
+      setResetBusy(false);
     }
   };
 
@@ -246,6 +300,15 @@ export default function AdminDashboardScreen() {
             Pengaduan ({complaints.length})
           </Text>
         </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.tab, tab === 'account' && styles.tabActive]}
+          onPress={() => setTab('account')}
+        >
+          <KeyRound size={16} color={tab === 'account' ? '#fff' : C.muted} />
+          <Text style={[styles.tabText, tab === 'account' && styles.tabTextActive]}>
+            Akun
+          </Text>
+        </TouchableOpacity>
       </View>
 
       {notice ? (
@@ -269,7 +332,7 @@ export default function AdminDashboardScreen() {
             <View style={styles.statsRow}>
               <View style={styles.statCard}>
                 <Text style={styles.statNum}>{bins.length}</Text>
-                <Text style={styles.statLabel}>Tong live (IGM)</Text>
+                <Text style={styles.statLabel}>Tong live (UIGM)</Text>
               </View>
               <View style={[styles.statCard, critical.length ? styles.statWarn : null]}>
                 <Text style={styles.statNum}>{critical.length}</Text>
@@ -327,65 +390,173 @@ export default function AdminDashboardScreen() {
               ))
             )}
           </>
-        ) : loadingComplaints && complaints.length === 0 ? (
-          <ActivityIndicator color={C.mint} style={{ marginTop: 40 }} />
-        ) : complaints.length === 0 ? (
-          <View style={styles.empty}>
-            <MessageSquare size={36} color={C.muted} />
-            <Text style={styles.emptyTitle}>Tidak ada pengaduan</Text>
-            <Text style={styles.mutedCenter}>
-              Pengaduan warga (deskripsi + foto) dari app akan muncul di sini.
-            </Text>
-          </View>
-        ) : (
-          complaints.map((c) => (
-            <View key={c.id} style={styles.card}>
-              <Text
-                style={[
-                  styles.badge,
-                  c.status === 'resolved' ? styles.badgeDone : styles.badgeOpen,
-                ]}
-              >
-                {c.status.toUpperCase()}
+        ) : tab === 'complaints' ? (
+          loadingComplaints && complaints.length === 0 ? (
+            <ActivityIndicator color={C.mint} style={{ marginTop: 40 }} />
+          ) : complaints.length === 0 ? (
+            <View style={styles.empty}>
+              <MessageSquare size={36} color={C.muted} />
+              <Text style={styles.emptyTitle}>Tidak ada pengaduan</Text>
+              <Text style={styles.mutedCenter}>
+                Pengaduan warga (deskripsi + foto) dari app akan muncul di sini.
               </Text>
-              <Text style={styles.cardTitle}>
-                {c.user_name || 'Warga'}
-              </Text>
-              <Text style={styles.cardMeta}>
-                {new Date(c.created_at).toLocaleString('id-ID')}
-              </Text>
-              <Text style={styles.body}>{c.description}</Text>
-
-              {c.photo_url ? (
-                <View style={styles.photoWrap}>
-                  <Image
-                    source={{ uri: c.photo_url }}
-                    style={styles.photo}
-                    resizeMode="cover"
-                  />
-                </View>
-              ) : (
-                <View style={styles.photoMissing}>
-                  <ImageIcon size={20} color={C.muted} />
-                  <Text style={styles.muted}>Tidak ada foto bukti</Text>
-                </View>
-              )}
-
-              {c.status !== 'resolved' ? (
-                <TouchableOpacity
-                  style={styles.resolveBtn}
-                  disabled={resolvingId === c.id}
-                  onPress={() => resolveComplaint(c.id)}
-                >
-                  {resolvingId === c.id ? (
-                    <ActivityIndicator color="#fff" />
-                  ) : (
-                    <Text style={styles.resolveText}>Tandai selesai</Text>
-                  )}
-                </TouchableOpacity>
-              ) : null}
             </View>
-          ))
+          ) : (
+            complaints.map((c) => {
+              const expanded = expandedId === c.id;
+              return (
+                <View key={c.id} style={styles.card}>
+                  <TouchableOpacity
+                    activeOpacity={0.8}
+                    onPress={() => setExpandedId(expanded ? null : c.id)}
+                  >
+                    <View style={styles.cardHeadRow}>
+                      <Text
+                        style={[
+                          styles.badge,
+                          c.status === 'resolved'
+                            ? styles.badgeDone
+                            : styles.badgeOpen,
+                        ]}
+                      >
+                        {c.status.toUpperCase()}
+                      </Text>
+                      {expanded ? (
+                        <ChevronUp size={18} color={C.muted} />
+                      ) : (
+                        <ChevronDown size={18} color={C.muted} />
+                      )}
+                    </View>
+                    <Text style={styles.cardTitle}>{c.user_name || 'Warga'}</Text>
+                    <Text style={styles.cardMeta}>
+                      {new Date(c.created_at).toLocaleString('id-ID')}
+                    </Text>
+                    <Text
+                      style={styles.body}
+                      numberOfLines={expanded ? undefined : 2}
+                    >
+                      {c.description}
+                    </Text>
+                  </TouchableOpacity>
+
+                  {expanded ? (
+                    <>
+                      {c.photo_url ? (
+                        <View style={styles.photoWrap}>
+                          <Image
+                            source={{ uri: c.photo_url }}
+                            style={styles.photo}
+                            resizeMode="cover"
+                          />
+                        </View>
+                      ) : (
+                        <View style={styles.photoMissing}>
+                          <ImageIcon size={20} color={C.muted} />
+                          <Text style={styles.muted}>Tidak ada foto bukti</Text>
+                        </View>
+                      )}
+
+                      {c.admin_reply ? (
+                        <View style={styles.replyShown}>
+                          <Text style={styles.replyShownLabel}>
+                            Balasan Admin
+                          </Text>
+                          <Text style={styles.replyShownText}>
+                            {c.admin_reply}
+                          </Text>
+                        </View>
+                      ) : null}
+
+                      {c.status !== 'resolved' ? (
+                        <>
+                          <Text style={styles.replyLabel}>BALASAN ADMIN</Text>
+                          <TextInput
+                            style={styles.replyInput}
+                            placeholder="Tulis balasan untuk warga…"
+                            placeholderTextColor={C.muted}
+                            multiline
+                            value={replyDraft[c.id] ?? ''}
+                            onChangeText={(txt) =>
+                              setReplyDraft((prev) => ({
+                                ...prev,
+                                [c.id]: txt,
+                              }))
+                            }
+                          />
+                          <TouchableOpacity
+                            style={styles.resolveBtn}
+                            disabled={resolvingId === c.id}
+                            onPress={() => replyAndResolve(c.id)}
+                          >
+                            {resolvingId === c.id ? (
+                              <ActivityIndicator color="#fff" />
+                            ) : (
+                              <View style={styles.btnRow}>
+                                <Send size={16} color="#fff" />
+                                <Text style={styles.resolveText}>
+                                  Kirim Balasan & Selesaikan
+                                </Text>
+                              </View>
+                            )}
+                          </TouchableOpacity>
+                        </>
+                      ) : null}
+                    </>
+                  ) : null}
+                </View>
+              );
+            })
+          )
+        ) : (
+          <KeyboardAvoidingView
+            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          >
+            <View style={styles.card}>
+              <View style={styles.brandRow}>
+                <KeyRound size={20} color={C.forest} />
+                <Text style={styles.cardTitle}>Reset PIN / Password</Text>
+              </View>
+              <Text style={[styles.body, { marginTop: 8 }]}>
+                Masukkan email pengguna, lalu kirim tautan reset password. Warga /
+                petugas akan menerima email untuk membuat password baru.
+              </Text>
+
+              <Text style={styles.replyLabel}>EMAIL PENGGUNA</Text>
+              <TextInput
+                style={styles.replyInput}
+                placeholder="cth: petugas@bingo.palembang"
+                placeholderTextColor={C.muted}
+                autoCapitalize="none"
+                keyboardType="email-address"
+                value={resetEmail}
+                onChangeText={setResetEmail}
+              />
+
+              {resetOk ? (
+                <View style={styles.resetOkBox}>
+                  <MailCheck size={18} color={C.forest} />
+                  <Text style={styles.resetOkText}>{resetOk}</Text>
+                </View>
+              ) : null}
+
+              <TouchableOpacity
+                style={styles.resolveBtn}
+                disabled={resetBusy}
+                onPress={sendPasswordReset}
+              >
+                {resetBusy ? (
+                  <ActivityIndicator color="#fff" />
+                ) : (
+                  <View style={styles.btnRow}>
+                    <Send size={16} color="#fff" />
+                    <Text style={styles.resolveText}>
+                      Kirim Tautan Reset Password
+                    </Text>
+                  </View>
+                )}
+              </TouchableOpacity>
+            </View>
+          </KeyboardAvoidingView>
         )}
       </ScrollView>
 
@@ -538,4 +709,57 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   resolveText: { color: '#fff', fontWeight: '700' },
+  cardHeadRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  btnRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  replyLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 1,
+    color: C.muted,
+    marginTop: 14,
+    marginBottom: 6,
+  },
+  replyInput: {
+    minHeight: 72,
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: C.border,
+    backgroundColor: '#F8FAF9',
+    padding: 12,
+    fontSize: 14,
+    color: C.primary,
+    textAlignVertical: 'top',
+  },
+  replyShown: {
+    marginTop: 12,
+    backgroundColor: '#ECFDF5',
+    borderRadius: 12,
+    padding: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(16,185,129,0.35)',
+  },
+  replyShownLabel: {
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+    color: C.forest,
+    marginBottom: 4,
+  },
+  replyShownText: { fontSize: 14, color: C.primary, lineHeight: 20 },
+  resetOkBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 12,
+    backgroundColor: '#ECFDF5',
+    borderRadius: 12,
+    padding: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(16,185,129,0.35)',
+  },
+  resetOkText: { flex: 1, fontSize: 13, color: C.forest, lineHeight: 18 },
 });

@@ -111,6 +111,13 @@ export default function RootLayout() {
           );
         };
         useBinStore.getState().registerNotificationCallback(onCritical);
+
+        // Kalau tong sudah penuh saat buka app — tetap kirim notif (bukan hanya saat "naik lewat 90%")
+        await useBinStore.getState().fetchBins();
+        if (!active) return;
+        for (const bin of useBinStore.getState().getCriticalBins()) {
+          onCritical(bin);
+        }
       } catch (e) {
         console.warn('[Notifications] skip init:', e);
       }

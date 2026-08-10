@@ -16,7 +16,7 @@ import { useBinStore } from '@/stores/binStore';
 import { useThemeStore, getThemeColors } from '@/stores/themeStore';
 import { useLanguageStore } from '@/stores/languageStore';
 import { SmartBin } from '@/types';
-import { PALEMBANG_CENTER } from '@/constants/palembangLocations';
+import { UNIVERSITAS_IGM } from '@/constants/palembangLocations';
 import RequestPickupModal from './RequestPickupModal';
 
 function markerColor(fillLevel: number) {
@@ -101,7 +101,7 @@ export default function UserMapScreen() {
         <View style={styles.flex1}>
           <Text style={[styles.title, { color: c.text }]}>{t('bins')}</Text>
           <Text style={[styles.sub, { color: c.textMuted }]}>
-            {bins.length} · Kampus IGM · OpenStreetMap
+            {bins.length} · UIGM · OpenStreetMap
           </Text>
         </View>
         <View
@@ -163,15 +163,11 @@ export default function UserMapScreen() {
             }
             initialRegion={{
               latitude:
-                selectedBin?.location.latitude ||
-                location?.coords.latitude ||
-                PALEMBANG_CENTER.latitude,
+                selectedBin?.location.latitude || UNIVERSITAS_IGM.latitude,
               longitude:
-                selectedBin?.location.longitude ||
-                location?.coords.longitude ||
-                PALEMBANG_CENTER.longitude,
-              latitudeDelta: 0.08,
-              longitudeDelta: 0.08,
+                selectedBin?.location.longitude || UNIVERSITAS_IGM.longitude,
+              latitudeDelta: UNIVERSITAS_IGM.latitudeDelta,
+              longitudeDelta: UNIVERSITAS_IGM.longitudeDelta,
             }}
           />
         )}

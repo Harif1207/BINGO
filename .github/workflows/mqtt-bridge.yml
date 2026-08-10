@@ -48,8 +48,8 @@ jobs:
           MQTT_CLIENT_ID: bingo-supabase-bridge-gha
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-          BIN_HEIGHT_CM: '35'
-          SAFE_MARGIN_CM: '5'
+          BIN_HEIGHT_CM: '40'
+          SAFE_MARGIN_CM: '0'
           LOG_LEVEL: info
           PORT: '3000'
         run: |
