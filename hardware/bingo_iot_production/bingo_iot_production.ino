@@ -102,7 +102,7 @@ void logBanner() {
   Serial.print(F("  TOPIC          : ")); Serial.println(MQTT_TOPIC);
   Serial.print(F("  INTERVAL       : ")); Serial.print(PUBLISH_INTERVAL_MS); Serial.println(F(" ms"));
   Serial.println(F("  KATEGORI (cm)  : 5 / 10 / 15 / 20 / 25 / 30 / 35 / 40"));
-  Serial.println(F("  AKURAT bila    : tepat kategori ATAU -1 cm (mis. 9→10)"));
+  Serial.println(F("  MODE           : snap ke kategori terdekat (selalu publish)"));
   Serial.println(F("================================================"));
 }
 
@@ -149,11 +149,9 @@ float readDistanceCm() {
  * Tinggi sampah mentah = clamp(40 - jarak, 0, 40)
  *
  * Kategori resmi: 5,10,15,20,25,30,35,40 cm
- * Aturan akurat:
- *   - tinggi bulat == kategori  → masuk kategori itu
- *   - tinggi bulat == kategori-1 → naik ke kategori itu (contoh 9 → 10)
- *   - selain itu (contoh 6,7,8) → TIDAK AKURAT (bukan 5 maupun 10)
- * Return: kategori cm, atau -1 jika tidak akurat. 0 = kosong akurat.
+ * Snap ke kategori TERDEKAT (selalu publish) — sensor ToF sering goyang ±1–3 cm
+ * (mis. sisa jarak 5 cm → tinggi ~35 → kategori 35 → 90% kritis).
+ * Return: kategori cm. 0 = kosong.
  */
 int categorizeHeightCm(float tinggiRawCm) {
   if (tinggiRawCm <= 0.5f) return 0; // kosong
@@ -162,14 +160,17 @@ int categorizeHeightCm(float tinggiRawCm) {
   if (h < 0) h = 0;
   if (h > (int)TINGGI_TONG_CM) h = (int)TINGGI_TONG_CM;
 
-  for (int i = 0; i < KATEGORI_COUNT; i++) {
+  int best = KATEGORI_CM[0];
+  int bestDiff = abs(h - best);
+  for (int i = 1; i < KATEGORI_COUNT; i++) {
     int cat = KATEGORI_CM[i];
-    // Akurat hanya jika tepat di kategori ATAU selisih 1cm di bawahnya
-    if (h == cat || h == cat - 1) {
-      return cat;
+    int d = abs(h - cat);
+    if (d < bestDiff) {
+      best = cat;
+      bestDiff = d;
     }
   }
-  return -1; // zona abu (mis. 6,7,8 atau 11–13, dst.)
+  return best;
 }
 
 /**
@@ -348,24 +349,16 @@ void loop() {
   computeFill(jarakCm, tinggiSampahCm, persentaseRaw);
 
   int kategoriCm = categorizeHeightCm(tinggiSampahCm);
-  bool akurat = (kategoriCm >= 0);
-  int persentase = akurat ? percentFromKategori(kategoriCm) : 0;
+  bool akurat = true; // selalu publish setelah snap kategori
+  int persentase = percentFromKategori(kategoriCm);
 
   Serial.print(F("[KATEGORI] mentah="));
   Serial.print(tinggiSampahCm, 1);
+  Serial.print(F(" cm → kategori "));
+  Serial.print(kategoriCm);
   Serial.print(F(" cm → "));
-  if (akurat) {
-    Serial.print(F("kategori "));
-    Serial.print(kategoriCm);
-    Serial.println(F(" cm (AKURAT)"));
-  } else {
-    Serial.println(F("TIDAK AKURAT (zona abu, mis. 6–8 cm) — tidak update app"));
-  }
-
-  if (!akurat) {
-    // Jangan kirim nilai menyesatkan ke bridge/app
-    return;
-  }
+  Serial.print(persentase);
+  Serial.println(F("%"));
 
   if (!ensureMqtt()) {
     Serial.println(F("[MQTT] skip — belum connected"));

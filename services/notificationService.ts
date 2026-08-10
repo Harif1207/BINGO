@@ -1,5 +1,5 @@
 import * as Notifications from 'expo-notifications';
-import { Platform } from 'react-native';
+import { Alert, Platform } from 'react-native';
 import { router } from 'expo-router';
 import Constants from 'expo-constants';
 import * as Device from 'expo-device';
@@ -34,6 +34,7 @@ export class NotificationService {
   private notificationListener: any;
   private responseListener: any;
   private isEnabled: boolean = false;
+  private lastCriticalAlertAt = new Map<string, number>();
 
   private constructor() {}
 
@@ -302,17 +303,34 @@ export class NotificationService {
   }
 
   async sendCriticalBinAlert(binId: string, address: string, fillLevel: number) {
-    // Safety check: Only send if notifications are enabled
-    if (!this.isEnabled || isExpoGo) {
-      console.log('[Notifications] Skipping critical bin alert (Expo Go)');
+    const now = Date.now();
+    const last = this.lastCriticalAlertAt.get(binId) ?? 0;
+    // Hindari spam tiap realtime tick — max 1x / 3 menit per tong
+    if (now - last < 3 * 60 * 1000) {
+      console.log('[Notifications] Critical alert cooldown', binId);
+      return;
+    }
+    this.lastCriticalAlertAt.set(binId, now);
+
+    const body = `${address}\nLevel: ${fillLevel}% — segera ambil!`;
+
+    // Selalu tampilkan di dalam app (APK / Expo) supaya sidang tetap terlihat
+    Alert.alert('Tong Penuh!', body, [{ text: 'OK' }]);
+
+    if (isExpoGo || !this.isEnabled) {
+      console.log(
+        '[Notifications] Tray skip —',
+        isExpoGo ? 'Expo Go' : 'permission/init off',
+        '(Alert in-app sudah ditampilkan)'
+      );
       return;
     }
 
     try {
       await Notifications.scheduleNotificationAsync({
         content: {
-          title: '🚨 Darurat! Tong Sampah Penuh',
-          body: `${address}\nLevel: ${fillLevel}% - Segera ambil!`,
+          title: 'Darurat! Tong Sampah Penuh',
+          body,
           data: {
             type: 'critical-bin',
             binId,
@@ -322,6 +340,7 @@ export class NotificationService {
           categoryIdentifier: 'critical-bin',
           sound: 'default',
           priority: Notifications.AndroidNotificationPriority.MAX,
+          ...(Platform.OS === 'android' ? { channelId: 'critical' } : {}),
         },
         trigger: null, // Send immediately
       });
