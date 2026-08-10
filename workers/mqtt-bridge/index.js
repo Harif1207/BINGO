@@ -29,12 +29,12 @@ const {
   SUPABASE_SERVICE_ROLE_KEY,
   LOG_LEVEL = 'info',
   PORT = '3000',
-  BIN_HEIGHT_CM = '35',
-  SAFE_MARGIN_CM = '5',
+  BIN_HEIGHT_CM = '40',
+  SAFE_MARGIN_CM = '0',
 } = process.env;
 
-const DEFAULT_BIN_HEIGHT = Number(BIN_HEIGHT_CM) || 35;
-const DEFAULT_SAFE_MARGIN = Number(SAFE_MARGIN_CM) || 5;
+const DEFAULT_BIN_HEIGHT = Number(BIN_HEIGHT_CM) || 40;
+const DEFAULT_SAFE_MARGIN = Number(SAFE_MARGIN_CM) || 0;
 const DEFAULT_MAX_PAYLOAD = Math.max(1, DEFAULT_BIN_HEIGHT - DEFAULT_SAFE_MARGIN);
 
 function log(level, message, meta) {
@@ -113,12 +113,24 @@ function parsePayload(topic, raw) {
     throw new Error('bin id tidak ditemukan (topic atau payload)');
   }
 
+  // Firmware kategori: akurasi=false → jangan update DB (zona abu sensor)
+  if (data.akurasi === false) {
+    throw new Error(
+      `Pembacaan tidak akurat (mentah=${data.tinggi_sampah_cm} cm) — skip update`
+    );
+  }
+
   let fillLevel =
     data.persentase ??
     data.fill_level ??
     data.fillLevel ??
     data.volume ??
     data.volume_percent;
+
+  // Prefer tinggi kategori resmi (5/10/…/40) bila ada
+  if (fillLevel == null && data.tinggi_kategori_cm != null) {
+    fillLevel = fillFromTinggiSampah(data.tinggi_kategori_cm, DEFAULT_BIN_HEIGHT);
+  }
 
   if (fillLevel == null && data.tinggi_sampah_cm != null) {
     fillLevel = fillFromTinggiSampah(data.tinggi_sampah_cm);

@@ -3,24 +3,21 @@ import { RealtimeChannel } from '@supabase/supabase-js';
 import { SmartBin, Location } from '@/types';
 import { Database } from '@/types/database';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
+import { THESIS_BIN_ID } from '@/constants/palembangLocations';
 
 type SmartBinRow = Database['public']['Tables']['smart_bins']['Row'];
 type NotificationCallback = (bin: SmartBin) => void;
 
-/** Thesis scope: warga hanya melihat tong kampus IGM / UIGM. */
-export function isIgmCampusBin(row: Pick<SmartBinRow, 'name' | 'address'> | SmartBin): boolean {
+/** Thesis scope: hanya 1 tong UIGM. */
+export function isIgmCampusBin(
+  row: Pick<SmartBinRow, 'id' | 'name' | 'address'> | SmartBin
+): boolean {
+  if ('id' in row && row.id === THESIS_BIN_ID) return true;
   const haystack = `${row.name ?? ''} ${'address' in row ? row.address ?? '' : ''} ${
     'location' in row && row.location?.address ? row.location.address : ''
   }`.toUpperCase();
-  return (
-    haystack.includes('IGM') ||
-    haystack.includes('UIGM') ||
-    haystack.includes('INDO GLOBAL')
-  );
+  return haystack.includes('UIGM') || haystack.includes('INDO GLOBAL');
 }
-
-const IGM_OR_FILTER =
-  'name.ilike.%IGM%,name.ilike.%UIGM%,address.ilike.%IGM%,address.ilike.%UIGM%,address.ilike.%Indo Global%';
 
 interface BinState {
   bins: SmartBin[];
@@ -121,14 +118,24 @@ export const useBinStore = create<BinState>((set, get) => ({
       const { data, error } = await supabase
         .from('smart_bins')
         .select('*')
-        .or(IGM_OR_FILTER)
+        .eq('id', THESIS_BIN_ID)
         .order('fill_level', { ascending: false });
 
       if (error) throw error;
 
-      const bins = (data ?? [])
-        .filter(isIgmCampusBin)
-        .map(mapRowToSmartBin);
+      // Fallback: kalau migrasi 010 belum dijalankan, cari 1 tong UIGM
+      let rows = data ?? [];
+      if (rows.length === 0) {
+        const { data: fallback } = await supabase
+          .from('smart_bins')
+          .select('*')
+          .or('name.ilike.%UIGM%,address.ilike.%UIGM%,address.ilike.%Indo Global%')
+          .order('fill_level', { ascending: false })
+          .limit(1);
+        rows = fallback ?? [];
+      }
+
+      const bins = rows.filter(isIgmCampusBin).map(mapRowToSmartBin).slice(0, 1);
       set({ bins, isLoading: false, error: null });
     } catch (err) {
       const message =
@@ -170,8 +177,13 @@ export const useBinStore = create<BinState>((set, get) => ({
 
           const row = payload.new as SmartBinRow;
           if (!row?.id) return;
-          // Abaikan update tong di luar kampus IGM
-          if (!isIgmCampusBin(row)) return;
+          // Abaikan update tong selain titik UIGM thesis
+          if (row.id !== THESIS_BIN_ID && !isIgmCampusBin(row)) return;
+          // Hanya simpan 1 tong di state
+          if (row.id !== THESIS_BIN_ID && get().bins.every((b) => b.id !== row.id)) {
+            // Abaikan tong baru selain thesis id jika sudah ada tong thesis
+            if (get().bins.some((b) => b.id === THESIS_BIN_ID)) return;
+          }
 
           const mapped = mapRowToSmartBin(row);
           const oldBin = get().bins.find((b) => b.id === mapped.id);

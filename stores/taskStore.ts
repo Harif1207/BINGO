@@ -63,7 +63,17 @@ interface TaskState {
   subscribeToTasks: () => void;
   unsubscribeFromTasks: () => void;
   acceptTask: (taskId: string) => Promise<void>;
-  completeTask: (taskId: string, proofLocalUri?: string) => Promise<void>;
+  completeTask: (
+    taskId: string,
+    proofs?:
+      | string
+      | {
+          beforeUri?: string;
+          afterUri?: string;
+          /** @deprecated use afterUri */
+          proofLocalUri?: string;
+        }
+  ) => Promise<void>;
   createPickupRequest: (input: {
     address: string;
     wasteType: 'organic' | 'recyclable' | 'hazardous' | 'general';
@@ -71,6 +81,8 @@ interface TaskState {
     volumeHeightCm: number;
     latitude: number;
     longitude: number;
+    /** Wajib: foto sampah dari kamera warga */
+    photoLocalUri: string;
   }) => Promise<PickupRequest>;
 
   // Local helpers (pickup modal / legacy screens — until Phase 5 writes to Supabase)
@@ -299,16 +311,29 @@ export const useTaskStore = create<TaskState>((set, get) => ({
     }
   },
 
-  completeTask: async (taskId, proofLocalUri) => {
+  completeTask: async (taskId, proofs) => {
     if (!isSupabaseConfigured) {
       throw new Error('Supabase belum dikonfigurasi');
+    }
+
+    const normalized =
+      typeof proofs === 'string'
+        ? { afterUri: proofs }
+        : {
+            beforeUri: proofs?.beforeUri,
+            afterUri: proofs?.afterUri || proofs?.proofLocalUri,
+          };
+
+    if (!normalized.beforeUri || !normalized.afterUri) {
+      throw new Error(
+        'Foto Before dan After wajib diambil sebelum menyelesaikan tugas'
+      );
     }
 
     try {
       const existing = get().tasks.find((t) => t.id === taskId);
 
-      // 1) Mark the task completed FIRST so the driver is never blocked by a
-      //    slow/failed photo upload. Proof is attached best-effort afterwards.
+      // 1) Mark completed FIRST so driver is never blocked by slow upload.
       const { data, error } = await supabase
         .from('tasks')
         .update({
@@ -330,45 +355,53 @@ export const useTaskStore = create<TaskState>((set, get) => ({
         error: null,
       }));
 
-      // 2) Upload proof photo (non-blocking for completion). If it fails the
-      //    task stays completed — we just log; UI still shows success.
-      if (proofLocalUri) {
-        try {
-          const authUser = (
-            await import('@/stores/authStore')
-          ).useAuthStore.getState().user;
-          if (!authUser?.id) {
-            throw new Error('Sesi petugas tidak valid untuk upload bukti');
-          }
+      // 2) Upload Before + After (best-effort after status write).
+      try {
+        const authUser = (
+          await import('@/stores/authStore')
+        ).useAuthStore.getState().user;
+        if (!authUser?.id) {
+          throw new Error('Sesi petugas tidak valid untuk upload bukti');
+        }
 
-          const { uploadTaskProof } = await import(
-            '@/services/taskProofUpload'
-          );
-          const proofUrl = await uploadTaskProof({
-            localUri: proofLocalUri,
+        const { uploadTaskProof } = await import('@/services/taskProofUpload');
+        const [beforeUrl, afterUrl] = await Promise.all([
+          uploadTaskProof({
+            localUri: normalized.beforeUri!,
             taskId,
             userId: authUser.id,
-          });
+            kind: 'before',
+          }),
+          uploadTaskProof({
+            localUri: normalized.afterUri!,
+            taskId,
+            userId: authUser.id,
+            kind: 'after',
+          }),
+        ]);
 
-          const { error: proofErr } = await supabase
-            .from('tasks')
-            .update({ proof_url: proofUrl })
-            .eq('id', taskId);
-          if (proofErr) {
-            console.warn('[TaskStore] simpan proof_url gagal:', proofErr.message);
-          } else {
-            set((s) => ({
-              tasks: s.tasks.map((t) =>
-                t.id === taskId ? { ...t, proofUrl } : t
-              ),
-            }));
-          }
-        } catch (uploadErr) {
-          console.warn(
-            '[TaskStore] upload bukti gagal (tugas tetap selesai):',
-            uploadErr instanceof Error ? uploadErr.message : uploadErr
-          );
+        const { error: proofErr } = await supabase
+          .from('tasks')
+          .update({
+            before_proof_url: beforeUrl,
+            after_proof_url: afterUrl,
+            proof_url: afterUrl,
+          } as never)
+          .eq('id', taskId);
+        if (proofErr) {
+          console.warn('[TaskStore] simpan proof gagal:', proofErr.message);
+        } else {
+          set((s) => ({
+            tasks: s.tasks.map((t) =>
+              t.id === taskId ? { ...t, proofUrl: afterUrl } : t
+            ),
+          }));
         }
+      } catch (uploadErr) {
+        console.warn(
+          '[TaskStore] upload Before/After gagal (tugas tetap selesai):',
+          uploadErr instanceof Error ? uploadErr.message : uploadErr
+        );
       }
 
       // Empty related smart bin in Supabase + local cache
@@ -410,7 +443,6 @@ export const useTaskStore = create<TaskState>((set, get) => ({
           .eq('id', row.pickup_request_id);
       }
 
-      // Refresh driver active list from source of truth
       await get().fetchTasks();
     } catch (err) {
       const message =
@@ -434,6 +466,10 @@ export const useTaskStore = create<TaskState>((set, get) => ({
       throw new Error('Supabase belum dikonfigurasi');
     }
 
+    if (!input.photoLocalUri) {
+      throw new Error('Foto sampah wajib diambil sebelum request pickup');
+    }
+
     const {
       data: { user },
       error: authError,
@@ -455,6 +491,12 @@ export const useTaskStore = create<TaskState>((set, get) => ({
       user.email?.split('@')[0] ||
       'Warga';
 
+    const { uploadPickupPhoto } = await import('@/services/pickupPhotoUpload');
+    const photoUrl = await uploadPickupPhoto({
+      localUri: input.photoLocalUri,
+      userId: user.id,
+    });
+
     // Thesis: volume height (cm). Priority by height thresholds.
     const cm = input.volumeHeightCm;
     const priority =
@@ -470,6 +512,7 @@ export const useTaskStore = create<TaskState>((set, get) => ({
         address: input.address,
         waste_type: input.wasteType,
         estimated_weight: cm, // column reused: stores tinggi volume (cm)
+        photo_url: photoUrl,
         status: 'pending',
         priority,
       })

@@ -214,15 +214,18 @@ export default function CollectorDashboardScreen() {
     }
   };
 
-  const handleTelemetryConfirm = async (localUri: string) => {
+  const handleTelemetryConfirm = async (proofs: {
+    beforeUri: string;
+    afterUri: string;
+  }) => {
     if (!telemetryTask) return;
     setBusyId(telemetryTask.id);
     try {
-      await completeTask(telemetryTask.id, localUri);
+      await completeTask(telemetryTask.id, proofs);
       setTelemetryTask(null);
       setSelectedTab('completed');
       setNotice({
-        message: 'Tugas selesai. Bukti tersimpan.',
+        message: 'Tugas selesai. Foto Before & After tersimpan.',
         variant: 'success',
       });
     } catch (err) {
@@ -501,7 +504,7 @@ export default function CollectorDashboardScreen() {
                       activeOpacity={0.9}
                     >
                       <Text style={styles.obsidianBtnText}>
-                        {busy ? 'Memproses…' : 'Complete with Camera Proof'}
+                        {busy ? 'Memproses…' : 'Complete · Before & After'}
                       </Text>
                     </TouchableOpacity>
                   ) : null}

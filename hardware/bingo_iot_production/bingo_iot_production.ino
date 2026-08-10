@@ -26,7 +26,7 @@
  * ===================== CARA PAKAI =====================
  * 1. Isi WIFI_SSID / WIFI_PASS
  * 2. Isi MQTT_PASS (sama dengan HiveMQ Access Management + bridge .env)
- * 3. Sesuaikan BIN_ID (harus ada di tabel smart_bins, contoh: bin-001)
+ * 3. Sesuaikan BIN_ID (harus ada di tabel smart_bins, contoh: bin-uigm-01)
  * 4. Upload → buka Serial Monitor
  * 5. Pastikan bridge hidup (GitHub Actions / npm start)
  * 6. Cek app / Table Editor smart_bins.fill_level
@@ -42,7 +42,7 @@
 // ===================== GANTI SESUAI SETUP KAMU =====================
 
 // Identitas tong — HARUS sama dengan id di Supabase smart_bins
-static const char* BIN_ID = "bin-001";
+static const char* BIN_ID = "bin-uigm-01";
 
 // WiFi kampus / hotspot HP
 static const char* WIFI_SSID = "NAMA_WIFI";
@@ -52,12 +52,16 @@ static const char* WIFI_PASS = "PASSWORD_WIFI";
 static const char* MQTT_HOST = "c7f36a1bb1d8404789377b45eccc627f.s1.eu.hivemq.cloud";
 static const uint16_t MQTT_PORT = 8883;   // TLS wajib
 static const char* MQTT_USER = "BINGO";
-static const char* MQTT_PASS = "GANTI_PASSWORD_HIVEMQ";  // Access Management HiveMQ
+static const char* MQTT_PASS = "Satusampelapan1";  // HiveMQ Access Management (production)
 
-// Kalibrasi tong (sama bridge: BIN_HEIGHT_CM=35, SAFE_MARGIN_CM=5)
-static const float TINGGI_TONG_CM = 35.0f;
-static const float BATAS_AMAN_CM  = 5.0f;
-static const float MAX_PAYLOAD_CM = (TINGGI_TONG_CM - BATAS_AMAN_CM); // 30 cm
+// Kalibrasi tong (maks 40 cm) — sama bridge: BIN_HEIGHT_CM=40, SAFE_MARGIN_CM=0
+static const float TINGGI_TONG_CM = 40.0f;
+static const float BATAS_AMAN_CM  = 0.0f;
+static const float MAX_PAYLOAD_CM = 40.0f;
+
+// Kategori tinggi volume sampah (cm)
+static const int KATEGORI_CM[] = {5, 10, 15, 20, 25, 30, 35, 40};
+static const int KATEGORI_COUNT = 8;
 
 // Interval kirim
 static const unsigned long PUBLISH_INTERVAL_MS = 7000;
@@ -97,6 +101,8 @@ void logBanner() {
   Serial.print(F(":")); Serial.println(MQTT_PORT);
   Serial.print(F("  TOPIC          : ")); Serial.println(MQTT_TOPIC);
   Serial.print(F("  INTERVAL       : ")); Serial.print(PUBLISH_INTERVAL_MS); Serial.println(F(" ms"));
+  Serial.println(F("  KATEGORI (cm)  : 5 / 10 / 15 / 20 / 25 / 30 / 35 / 40"));
+  Serial.println(F("  AKURAT bila    : tepat kategori ATAU -1 cm (mis. 9→10)"));
   Serial.println(F("================================================"));
 }
 
@@ -127,7 +133,7 @@ float readDistanceCm() {
     }
     if (lox.isRangeComplete()) {
       uint16_t mm = lox.readRange();
-      if (!lox.TimeoutOccurred() && mm > 0 && mm < 2000) {
+      if (!lox.timeoutOccurred() && mm > 0 && mm < 2000) {
         sum += (mm / 10.0f); // mm → cm
         ok++;
       }
@@ -140,17 +146,53 @@ float readDistanceCm() {
 }
 
 /**
- * tinggi_sampah = clamp(35 - jarak, 0, 30)
- * persentase    = tinggi_sampah / 30 * 100
+ * Tinggi sampah mentah = clamp(40 - jarak, 0, 40)
+ *
+ * Kategori resmi: 5,10,15,20,25,30,35,40 cm
+ * Aturan akurat:
+ *   - tinggi bulat == kategori  → masuk kategori itu
+ *   - tinggi bulat == kategori-1 → naik ke kategori itu (contoh 9 → 10)
+ *   - selain itu (contoh 6,7,8) → TIDAK AKURAT (bukan 5 maupun 10)
+ * Return: kategori cm, atau -1 jika tidak akurat. 0 = kosong akurat.
  */
+int categorizeHeightCm(float tinggiRawCm) {
+  if (tinggiRawCm <= 0.5f) return 0; // kosong
+
+  int h = (int)lroundf(tinggiRawCm);
+  if (h < 0) h = 0;
+  if (h > (int)TINGGI_TONG_CM) h = (int)TINGGI_TONG_CM;
+
+  for (int i = 0; i < KATEGORI_COUNT; i++) {
+    int cat = KATEGORI_CM[i];
+    // Akurat hanya jika tepat di kategori ATAU selisih 1cm di bawahnya
+    if (h == cat || h == cat - 1) {
+      return cat;
+    }
+  }
+  return -1; // zona abu (mis. 6,7,8 atau 11–13, dst.)
+}
+
+/**
+ * Persentase dari kategori (basis 40 cm).
+ * Kategori >= 35 cm dianggap kritis (≥90%) agar auto-request ikut jalan.
+ */
+int percentFromKategori(int kategoriCm) {
+  if (kategoriCm <= 0) return 0;
+  int pct = clampInt((kategoriCm * 100) / (int)TINGGI_TONG_CM, 0, 100);
+  if (kategoriCm >= 35 && pct < 90) pct = 90;
+  if (kategoriCm >= 40) pct = 100;
+  return pct;
+}
+
 void computeFill(float jarakCm, float& tinggiSampahCm, int& persentase) {
   if (jarakCm < 0) {
     tinggiSampahCm = 0;
     persentase = 0;
     return;
   }
-  float jarak = clampFloat(jarakCm, BATAS_AMAN_CM, TINGGI_TONG_CM + 5.0f);
+  float jarak = clampFloat(jarakCm, 0.0f, TINGGI_TONG_CM + 5.0f);
   tinggiSampahCm = clampFloat(TINGGI_TONG_CM - jarak, 0.0f, MAX_PAYLOAD_CM);
+  // persentase sementara dari mentah; diganti setelah kategorisasi di loop
   persentase = clampInt((int)lroundf((tinggiSampahCm / MAX_PAYLOAD_CM) * 100.0f), 0, 100);
 }
 
@@ -214,15 +256,23 @@ bool ensureMqtt() {
   return connectMqtt();
 }
 
-bool publishStatus(float tinggiSampahCm, int persentase, float jarakCm) {
-  StaticJsonDocument<192> doc;
-  doc["tinggi_sampah_cm"] = roundf(tinggiSampahCm * 10.0f) / 10.0f;
+bool publishStatus(
+  float tinggiRawCm,
+  int kategoriCm,
+  int persentase,
+  float jarakCm,
+  bool akurat
+) {
+  StaticJsonDocument<256> doc;
+  doc["tinggi_sampah_cm"] = roundf(tinggiRawCm * 10.0f) / 10.0f;
+  doc["tinggi_kategori_cm"] = kategoriCm;
+  doc["akurasi"] = akurat;
   doc["persentase"] = persentase;
   doc["jarak_cm"] = roundf(jarakCm * 10.0f) / 10.0f;
   doc["bin_id"] = BIN_ID;
   doc["tinggi_tong_cm"] = TINGGI_TONG_CM;
 
-  char payload[192];
+  char payload[256];
   size_t n = serializeJson(doc, payload, sizeof(payload));
   if (n == 0) {
     Serial.println(F("[MQTT] serialize gagal"));
@@ -233,7 +283,12 @@ bool publishStatus(float tinggiSampahCm, int persentase, float jarakCm) {
   Serial.print(F("  Topic  : ")); Serial.println(MQTT_TOPIC);
   Serial.print(F("  JSON   : ")); Serial.println(payload);
   Serial.print(F("  Jarak  : ")); Serial.print(jarakCm, 1); Serial.println(F(" cm"));
-  Serial.print(F("  Sampah : ")); Serial.print(tinggiSampahCm, 1); Serial.println(F(" cm"));
+  Serial.print(F("  Mentah : ")); Serial.print(tinggiRawCm, 1); Serial.println(F(" cm"));
+  if (akurat) {
+    Serial.print(F("  Kategori: ")); Serial.print(kategoriCm); Serial.println(F(" cm (AKURAT)"));
+  } else {
+    Serial.println(F("  Kategori: TIDAK AKURAT — skip update app"));
+  }
   Serial.print(F("  Fill   : ")); Serial.print(persentase); Serial.println(F(" %"));
 
   bool ok = mqtt.publish(MQTT_TOPIC, payload, false);
@@ -289,13 +344,33 @@ void loop() {
   }
 
   float tinggiSampahCm = 0;
-  int persentase = 0;
-  computeFill(jarakCm, tinggiSampahCm, persentase);
+  int persentaseRaw = 0;
+  computeFill(jarakCm, tinggiSampahCm, persentaseRaw);
+
+  int kategoriCm = categorizeHeightCm(tinggiSampahCm);
+  bool akurat = (kategoriCm >= 0);
+  int persentase = akurat ? percentFromKategori(kategoriCm) : 0;
+
+  Serial.print(F("[KATEGORI] mentah="));
+  Serial.print(tinggiSampahCm, 1);
+  Serial.print(F(" cm → "));
+  if (akurat) {
+    Serial.print(F("kategori "));
+    Serial.print(kategoriCm);
+    Serial.println(F(" cm (AKURAT)"));
+  } else {
+    Serial.println(F("TIDAK AKURAT (zona abu, mis. 6–8 cm) — tidak update app"));
+  }
+
+  if (!akurat) {
+    // Jangan kirim nilai menyesatkan ke bridge/app
+    return;
+  }
 
   if (!ensureMqtt()) {
     Serial.println(F("[MQTT] skip — belum connected"));
     return;
   }
 
-  publishStatus(tinggiSampahCm, persentase, jarakCm);
+  publishStatus(tinggiSampahCm, kategoriCm, persentase, jarakCm, akurat);
 }

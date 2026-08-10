@@ -145,6 +145,8 @@ export interface Database {
           accepted_at: string | null;
           completed_at: string | null;
           proof_url: string | null;
+          before_proof_url: string | null;
+          after_proof_url: string | null;
         };
         Insert: {
           type: 'pickup-request' | 'smart-bin-alert';
@@ -158,12 +160,16 @@ export interface Database {
           status?: 'new' | 'in-progress' | 'completed';
           accepted_at?: string | null;
           proof_url?: string | null;
+          before_proof_url?: string | null;
+          after_proof_url?: string | null;
         };
         Update: {
           status?: 'new' | 'in-progress' | 'completed';
           accepted_at?: string | null;
           completed_at?: string | null;
           proof_url?: string | null;
+          before_proof_url?: string | null;
+          after_proof_url?: string | null;
         };
         Relationships: [];
       };

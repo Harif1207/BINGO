@@ -31,7 +31,7 @@ import { useThemeStore, getThemeColors } from '@/stores/themeStore';
 import { useLanguageStore } from '@/stores/languageStore';
 import RequestPickupModal from './RequestPickupModal';
 
-const MAX_PAYLOAD_CM = 30;
+const MAX_PAYLOAD_CM = 40;
 
 function heightFromFill(fillLevel: number): number {
   return Math.round((Math.max(0, Math.min(100, fillLevel)) / 100) * MAX_PAYLOAD_CM);
@@ -45,8 +45,11 @@ function heightCategory(heightCm: number): {
   if (heightCm <= 10) {
     return { label: 'Kategori Aman', color: '#059669', bg: 'rgba(46,204,113,0.15)' };
   }
-  if (heightCm <= 20) {
+  if (heightCm <= 25) {
     return { label: 'Kategori Sedang', color: '#D97706', bg: 'rgba(245,158,11,0.18)' };
+  }
+  if (heightCm <= 35) {
+    return { label: 'Kategori Tinggi', color: '#EA580C', bg: 'rgba(234,88,12,0.15)' };
   }
   return { label: 'Kategori Penuh', color: '#DC2626', bg: 'rgba(186,26,26,0.15)' };
 }
@@ -208,11 +211,9 @@ export default function UserHomeScreen() {
           >
             <AlertTriangle size={22} color="#fff" />
             <View style={styles.flex1}>
-              <Text style={styles.criticalTitle}>
-                Penuh! {criticalBin.name}
-              </Text>
+              <Text style={styles.criticalTitle}>Penuh!</Text>
               <Text style={styles.criticalBody}>
-                Sistem telah otomatis memanggil petugas penjemputan.
+                Sistem otomatis memanggil petugas.
               </Text>
             </View>
           </MotiView>
@@ -288,7 +289,7 @@ export default function UserHomeScreen() {
 
           {monitoredBins.length === 0 ? (
             <Text style={[styles.iotEmpty, { color: muted }]}>
-              Belum ada tong IGM terhubung. Tarik untuk muat ulang.
+              Belum ada tong UIGM terhubung. Jalankan migrasi 010 lalu tarik refresh.
             </Text>
           ) : (
             monitoredBins.map((bin) => {

@@ -11,13 +11,27 @@ import {
   StyleSheet,
   ActivityIndicator,
   ScrollView,
+  Image,
 } from 'react-native';
-import { X, Leaf, Recycle, AlertTriangle, Trash2, MapPin } from 'lucide-react-native';
+import {
+  X,
+  Leaf,
+  Recycle,
+  AlertTriangle,
+  Trash2,
+  MapPin,
+  Camera,
+  Image as ImageIcon,
+} from 'lucide-react-native';
 import { useAuthStore } from '@/stores/authStore';
 import { useTaskStore } from '@/stores/taskStore';
 import { useBinStore } from '@/stores/binStore';
 import { SmartBin } from '@/types';
-import { PALEMBANG_CENTER } from '@/constants/palembangLocations';
+import { UNIVERSITAS_IGM } from '@/constants/palembangLocations';
+import {
+  launchCameraAsync,
+  launchImageLibraryAsync,
+} from '@/utils/imagePickerHelpers';
 
 type DbWasteType = 'organic' | 'recyclable' | 'hazardous';
 
@@ -39,14 +53,8 @@ interface RequestPickupModalProps {
   initialBinId?: string | null;
 }
 
-function fillColor(level: number) {
-  if (level >= 90) return '#ba1a1a';
-  if (level >= 70) return '#F59E0B';
-  return '#2ECC71';
-}
-
 /**
- * Pickup: pilih tong IoT (alamat & koordinat otomatis), bukan ketik jalan manual.
+ * Pickup UIGM: 1 titik tetap + wajib foto sampah dari kamera.
  */
 export default function RequestPickupModal({
   visible,
@@ -62,19 +70,13 @@ export default function RequestPickupModal({
   const [volumeHeightCm, setVolumeHeightCm] = useState('');
   const [selectedBinId, setSelectedBinId] = useState<string | null>(null);
   const [note, setNote] = useState('');
+  const [photoUri, setPhotoUri] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
 
-  const sortedBins = useMemo(() => {
-    return [...bins].sort((a, b) => {
-      if (b.fillLevel !== a.fillLevel) return b.fillLevel - a.fillLevel;
-      return (a.name || a.id).localeCompare(b.name || b.id);
-    });
-  }, [bins]);
-
   const selectedBin: SmartBin | null = useMemo(
-    () => bins.find((b) => b.id === selectedBinId) || null,
+    () => bins.find((b) => b.id === selectedBinId) || bins[0] || null,
     [bins, selectedBinId]
   );
 
@@ -86,6 +88,7 @@ export default function RequestPickupModal({
       setVolumeHeightCm('');
       setSelectedBinId(null);
       setNote('');
+      setPhotoUri(null);
       setError(null);
       setSuccess(false);
       setSubmitting(false);
@@ -94,42 +97,55 @@ export default function RequestPickupModal({
 
   const isBinCritical = (selectedBin?.fillLevel ?? 0) >= 90;
 
-  // Prefill tinggi dari IoT: isi% × 30cm max payload
   useEffect(() => {
     if (!selectedBin || volumeHeightCm) return;
     const estimate = Math.max(
       1,
-      Math.round((selectedBin.fillLevel / 100) * 30)
+      Math.round((selectedBin.fillLevel / 100) * 40)
     );
     setVolumeHeightCm(String(estimate));
   }, [selectedBin?.id]);
 
-  // Auto-pilih tong yang masih boleh request manual (bukan penuh)
+  // Auto-pilih satu-satunya tong UIGM
   useEffect(() => {
     if (!visible) return;
     if (initialBinId && bins.some((b) => b.id === initialBinId)) {
       setSelectedBinId(initialBinId);
       return;
     }
-    if (!selectedBinId && sortedBins.length > 0) {
-      const eligible =
-        sortedBins.find((b) => b.fillLevel < 90) || sortedBins[0];
-      setSelectedBinId(eligible.id);
+    if (bins[0]) setSelectedBinId(bins[0].id);
+  }, [visible, initialBinId, bins]);
+
+  const capturePhoto = async (fromCamera: boolean) => {
+    setError(null);
+    try {
+      const result = fromCamera
+        ? await launchCameraAsync()
+        : await launchImageLibraryAsync();
+      if (result && !result.canceled && result.assets?.[0]?.uri) {
+        setPhotoUri(result.assets[0].uri);
+      }
+    } catch {
+      setError('Gagal mengambil foto sampah.');
     }
-  }, [visible, initialBinId, bins, sortedBins, selectedBinId]);
+  };
 
   const handleSubmit = async () => {
     setError(null);
     const cm = parseFloat(volumeHeightCm.replace(',', '.'));
 
     if (!selectedBin) {
-      setError('Pilih tong pintar terlebih dahulu');
+      setError('Tong UIGM belum tersedia. Tarik refresh / cek migrasi 010.');
       return;
     }
     if (selectedBin.fillLevel >= 90) {
       setError(
         'Sistem Otomatis: Sensor telah mendeteksi penuh dan otomatis memanggil petugas. Input manual dinonaktifkan.'
       );
+      return;
+    }
+    if (!photoUri) {
+      setError('Wajib foto sampah sebelum mengirim request.');
       return;
     }
     if (!Number.isFinite(cm) || cm <= 0) {
@@ -160,8 +176,9 @@ export default function RequestPickupModal({
         address,
         wasteType,
         volumeHeightCm: cm,
-        latitude: selectedBin.location.latitude || PALEMBANG_CENTER.latitude,
-        longitude: selectedBin.location.longitude || PALEMBANG_CENTER.longitude,
+        latitude: selectedBin.location.latitude || UNIVERSITAS_IGM.latitude,
+        longitude: selectedBin.location.longitude || UNIVERSITAS_IGM.longitude,
+        photoLocalUri: photoUri,
       });
 
       setSuccess(true);
@@ -192,7 +209,7 @@ export default function RequestPickupModal({
               <View style={styles.flex1}>
                 <Text style={styles.title}>Request Pickup</Text>
                 <Text style={styles.subtitle}>
-                  Pilih tong IoT · alamat otomatis
+                  Titik UIGM · wajib foto sampah
                 </Text>
               </View>
               <TouchableOpacity style={styles.closeBtn} onPress={onClose}>
@@ -204,7 +221,7 @@ export default function RequestPickupModal({
               <View style={styles.successBox}>
                 <Text style={styles.successTitle}>Request terkirim</Text>
                 <Text style={styles.successBody}>
-                  Petugas akan menuju tong yang Anda pilih (SLA 1 jam setelah diterima).
+                  Foto sampah tersimpan. Petugas akan menuju UIGM (SLA 1 jam setelah diterima).
                 </Text>
               </View>
             ) : (
@@ -213,73 +230,64 @@ export default function RequestPickupModal({
                 showsVerticalScrollIndicator={false}
                 style={styles.scroll}
               >
-                <Text style={styles.label}>PILIH TONG PINTAR</Text>
-                {sortedBins.length === 0 ? (
-                  <Text style={styles.hint}>Memuat daftar tong…</Text>
-                ) : (
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={styles.binRow}
-                  >
-                    {sortedBins.map((bin) => {
-                      const active = bin.id === selectedBinId;
-                      const color = fillColor(bin.fillLevel);
-                      return (
-                        <TouchableOpacity
-                          key={bin.id}
-                          style={[
-                            styles.binChip,
-                            active && {
-                              borderColor: color,
-                              backgroundColor: `${color}22`,
-                            },
-                          ]}
-                          onPress={() => {
-                            setSelectedBinId(bin.id);
-                            setVolumeHeightCm('');
-                          }}
-                          activeOpacity={0.85}
-                        >
-                          <Trash2 size={16} color={active ? color : '#75a085'} />
-                          <Text
-                            style={[styles.binName, active && { color }]}
-                            numberOfLines={1}
-                          >
-                            {bin.name}
-                          </Text>
-                          <Text style={[styles.binFill, { color }]}>
-                            {Math.round(bin.fillLevel)}%
-                          </Text>
-                        </TouchableOpacity>
-                      );
-                    })}
-                  </ScrollView>
-                )}
-
+                <Text style={styles.label}>TITIK LOKASI (TETAP)</Text>
                 {selectedBin ? (
                   <View style={styles.addrBox}>
-                    <MapPin size={16} color="#6bfe9c" />
+                    <Trash2 size={16} color="#6bfe9c" />
                     <View style={styles.flex1}>
                       <Text style={styles.addrTitle}>{selectedBin.name}</Text>
                       <Text style={styles.addrBody}>
                         {selectedBin.address ||
                           selectedBin.location.address ||
-                          selectedBin.id}
+                          'UIGM Palembang'}
+                      </Text>
+                      <Text style={styles.fillHint}>
+                        Isi sensor: {Math.round(selectedBin.fillLevel)}%
                       </Text>
                     </View>
+                    <MapPin size={16} color="#6bfe9c" />
                   </View>
-                ) : null}
+                ) : (
+                  <Text style={styles.hint}>Memuat tong UIGM…</Text>
+                )}
 
                 {isBinCritical ? (
                   <View style={styles.autoBanner}>
                     <AlertTriangle size={18} color="#fecaca" />
                     <Text style={styles.autoBannerText}>
-                      Sistem Otomatis: Alat (Sensor) telah mendeteksi penuh dan
-                      otomatis memanggil petugas. Input manual dinonaktifkan.
+                      Sistem Otomatis: Sensor mendeteksi penuh dan otomatis
+                      memanggil petugas. Input manual dinonaktifkan.
                     </Text>
                   </View>
                 ) : null}
+
+                <Text style={styles.label}>FOTO SAMPAH *</Text>
+                {photoUri ? (
+                  <Image source={{ uri: photoUri }} style={styles.photo} />
+                ) : (
+                  <View style={styles.photoPlaceholder}>
+                    <Camera size={28} color="#75a085" />
+                    <Text style={styles.hint}>Belum ada foto — wajib diambil</Text>
+                  </View>
+                )}
+                <View style={styles.photoActions}>
+                  {Platform.OS !== 'web' ? (
+                    <TouchableOpacity
+                      style={styles.photoBtn}
+                      onPress={() => capturePhoto(true)}
+                    >
+                      <Camera size={16} color="#6bfe9c" />
+                      <Text style={styles.photoBtnText}>Kamera</Text>
+                    </TouchableOpacity>
+                  ) : null}
+                  <TouchableOpacity
+                    style={styles.photoBtn}
+                    onPress={() => capturePhoto(false)}
+                  >
+                    <ImageIcon size={16} color="#6bfe9c" />
+                    <Text style={styles.photoBtnText}>Galeri</Text>
+                  </TouchableOpacity>
+                </View>
 
                 <Text style={styles.label}>JENIS SAMPAH</Text>
                 <View style={styles.typeRow}>
@@ -316,9 +324,6 @@ export default function RequestPickupModal({
                   value={volumeHeightCm}
                   onChangeText={setVolumeHeightCm}
                 />
-                <Text style={styles.hint}>
-                  Otomatis dari isi tong IoT (estimasi). Bisa diubah manual.
-                </Text>
 
                 <Text style={styles.label}>CATATAN (OPSIONAL)</Text>
                 <TextInput
@@ -344,7 +349,9 @@ export default function RequestPickupModal({
                     <ActivityIndicator color="#fff" />
                   ) : (
                     <Text style={styles.submitText}>
-                      {isBinCritical ? 'Request Manual Dinonaktifkan' : 'Kirim Request'}
+                      {isBinCritical
+                        ? 'Request Manual Dinonaktifkan'
+                        : 'Kirim Request + Foto'}
                     </Text>
                   )}
                 </TouchableOpacity>
@@ -373,9 +380,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingBottom: 28,
     paddingTop: 10,
-    maxHeight: '90%',
+    maxHeight: '92%',
   },
-  scroll: { maxHeight: 520 },
+  scroll: { maxHeight: 560 },
   handle: {
     alignSelf: 'center',
     width: 40,
@@ -418,22 +425,11 @@ const styles = StyleSheet.create({
   hint: {
     fontSize: 11,
     color: '#717972',
-    marginTop: -8,
-    marginBottom: 14,
+    marginBottom: 10,
     lineHeight: 16,
+    textAlign: 'center',
   },
-  binRow: { gap: 8, paddingBottom: 8, paddingRight: 8 },
-  binChip: {
-    width: 128,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: 'rgba(117, 160, 133, 0.28)',
-    backgroundColor: 'rgba(10, 54, 34, 0.92)',
-    padding: 10,
-    gap: 4,
-  },
-  binName: { fontSize: 12, fontWeight: '600', color: '#75a085' },
-  binFill: { fontSize: 16, fontWeight: '800' },
+  fillHint: { marginTop: 4, fontSize: 11, color: '#6bfe9c', fontWeight: '700' },
   addrBox: {
     flexDirection: 'row',
     gap: 10,
@@ -465,6 +461,38 @@ const styles = StyleSheet.create({
     lineHeight: 17,
     fontWeight: '600',
   },
+  photo: {
+    width: '100%',
+    height: 160,
+    borderRadius: 12,
+    marginBottom: 8,
+    backgroundColor: '#0a3622',
+  },
+  photoPlaceholder: {
+    height: 120,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(117, 160, 133, 0.35)',
+    borderStyle: 'dashed',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 8,
+    gap: 6,
+  },
+  photoActions: { flexDirection: 'row', gap: 8, marginBottom: 14 },
+  photoBtn: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: 'rgba(107, 254, 156, 0.35)',
+    backgroundColor: 'rgba(10, 54, 34, 0.92)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  photoBtnText: { color: '#6bfe9c', fontWeight: '700', fontSize: 13 },
   typeRow: { flexDirection: 'row', gap: 8, marginBottom: 16 },
   typeChip: {
     flex: 1,
@@ -507,9 +535,7 @@ const styles = StyleSheet.create({
     marginTop: 4,
     marginBottom: 12,
   },
-  submitDisabled: {
-    opacity: 0.45,
-  },
+  submitDisabled: { opacity: 0.45 },
   submitText: {
     color: '#ffffff',
     fontSize: 15,

@@ -332,7 +332,7 @@ export default function AdminDashboardScreen() {
             <View style={styles.statsRow}>
               <View style={styles.statCard}>
                 <Text style={styles.statNum}>{bins.length}</Text>
-                <Text style={styles.statLabel}>Tong live (IGM)</Text>
+                <Text style={styles.statLabel}>Tong live (UIGM)</Text>
               </View>
               <View style={[styles.statCard, critical.length ? styles.statWarn : null]}>
                 <Text style={styles.statNum}>{critical.length}</Text>

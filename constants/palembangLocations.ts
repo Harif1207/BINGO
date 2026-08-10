@@ -31,12 +31,14 @@ export const PALEMBANG_CENTER = {
   longitudeDelta: 0.15,
 };
 
-// Kampus Universitas IGM / UIGM — peta demo dikunci ke area kampus (bukan seluruh kota).
-// Koordinat = centroid tong `bin-igm-*` yang di-seed (migrasi 007) agar semua pin tampil.
+// Kampus UIGM — thesis scope: 1 titik (sama seed bin-uigm-01).
 export const UNIVERSITAS_IGM = {
-  latitude: -2.96305,
-  longitude: 104.74075,
-  latitudeDelta: 0.01,
-  longitudeDelta: 0.01,
+  latitude: -2.962914,
+  longitude: 104.740876,
+  latitudeDelta: 0.008,
+  longitudeDelta: 0.008,
   zoom: 16,
 };
+
+/** Satu-satunya tong yang ditampilkan di app warga/petugas/admin. */
+export const THESIS_BIN_ID = 'bin-uigm-01';

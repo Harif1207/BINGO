@@ -141,15 +141,18 @@ export default function PickupScreen() {
 
   const handleComplete = async () => {
     if (!taskId || !task) return;
-    if (!afterPhoto && !beforePhoto) {
-      setNotice('Unggah minimal foto sesudah (bukti) sebelum selesai.');
+    if (!beforePhoto || !afterPhoto) {
+      setNotice('Foto Before dan After wajib sebelum selesai.');
       setConfirmComplete(false);
       return;
     }
     setBusy(true);
     try {
-      await completeTask(taskId, afterPhoto || beforePhoto || undefined);
-      setNotice('Pickup selesai & bukti terunggah.');
+      await completeTask(taskId, {
+        beforeUri: beforePhoto,
+        afterUri: afterPhoto,
+      });
+      setNotice('Pickup selesai · Before & After terunggah.');
       setBeforePhoto(null);
       setAfterPhoto(null);
       router.replace('/(tabs-collector)/dashboard');
@@ -221,8 +224,7 @@ export default function PickupScreen() {
               return (
                 <View key={type} style={styles.card}>
                   <Text style={styles.cardTitle}>
-                    Foto {type === 'before' ? 'Sebelum' : 'Sesudah'}
-                    {type === 'after' ? ' *' : ''}
+                    Foto {type === 'before' ? 'Sebelum' : 'Sesudah'} *
                   </Text>
                   {uri ? (
                     <Image source={{ uri }} style={styles.photo} />
@@ -274,7 +276,7 @@ export default function PickupScreen() {
         <ConfirmModal
           visible={confirmComplete}
           title="Selesaikan pickup?"
-          message="Foto bukti akan diunggah ke Supabase Storage, lalu tugas ditandai selesai."
+          message="Foto Before & After akan diunggah ke Supabase Storage, lalu tugas ditandai selesai."
           confirmLabel="Ya, Selesai"
           onConfirm={handleComplete}
           onCancel={() => setConfirmComplete(false)}

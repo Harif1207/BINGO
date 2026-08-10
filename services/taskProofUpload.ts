@@ -3,20 +3,19 @@ import { imageUriToBytes, mimeFromUri } from '@/services/imageBytes';
 
 /**
  * Upload proof-of-work photo to Supabase Storage bucket `task_proofs`.
- * Path: `{userId}/{taskId}-{timestamp}.jpg`
- *
- * Reads the file via expo-file-system (base64 → bytes) to avoid the Android
- * empty-buffer bug from fetch().arrayBuffer().
+ * Path: `{userId}/{taskId}-{kind}-{timestamp}.jpg`
+ * kind = before | after | proof
  */
 export async function uploadTaskProof(params: {
   localUri: string;
   taskId: string;
   userId: string;
+  kind?: 'before' | 'after' | 'proof';
 }): Promise<string> {
-  const { localUri, taskId, userId } = params;
+  const { localUri, taskId, userId, kind = 'proof' } = params;
 
   const { ext, mime } = mimeFromUri(localUri);
-  const path = `${userId}/${taskId}-${Date.now()}.${ext}`;
+  const path = `${userId}/${taskId}-${kind}-${Date.now()}.${ext}`;
 
   const bytes = await imageUriToBytes(localUri);
 
